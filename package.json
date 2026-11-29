@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test": "tsx --test tests/admin.test.ts"
+    "test": "tsx --test tests/admin.test.ts",
+    "deploy:rules": "firebase deploy --only firestore:rules --project gen-lang-client-0741426743"
   },
   "dependencies": {
     "@firebase/eslint-plugin-security-rules": "^0.0.2",
