@@ -88,6 +88,7 @@ interface MatchArenaProps {
   user: UserPrivateProfile;
   settings: UserSettings;
   localPrefs?: LocalPlayPreferences;
+  isAdmin?: boolean;
   autopilotState?: { enabled: boolean; engine: ComputerBot } | null;
   onSetAutopilot?: (state: { enabled: boolean; engine: ComputerBot } | null) => void;
   onMatchLoaded?: (match: ChessMatch | null) => void;
@@ -142,6 +143,7 @@ export const MatchArena: React.FC<MatchArenaProps> = ({
   user,
   settings,
   localPrefs = DEFAULT_LOCAL_PLAY_PREFERENCES,
+  isAdmin: isAdminProp,
   autopilotState,
   onSetAutopilot,
   onMatchLoaded,
@@ -383,8 +385,8 @@ export const MatchArena: React.FC<MatchArenaProps> = ({
     };
   }, [match?.fen, match?.turn, match?.status, match?.moveCount, match?.mode, userColor, user.uid]);
 
-  // Admin /autopilot move automation (Only for src.polygot@gmail.com / alex)
-  const isAdmin = (user.email || '').trim().toLowerCase() === ADMIN_EMAIL;
+  // Admin /autopilot move automation (for Super Admin and promoted Admins)
+  const isAdmin = isAdminProp ?? (user.email || '').trim().toLowerCase() === ADMIN_EMAIL;
   const isAutopilotActive = isAdmin && Boolean(autopilotState?.enabled);
   const autopilotEngine = autopilotState?.engine;
 
@@ -397,6 +399,43 @@ export const MatchArena: React.FC<MatchArenaProps> = ({
     const workerAbort = new AbortController();
     setBotThinking(true);
 
+    const computeHumanizedThinkTimeMs = (fen: string, moveCount: number): number => {
+      try {
+        const board = new Chess(fen);
+        const legalMoves = board.moves({ verbose: true });
+
+        // Forced move or very few options -> ~3 seconds
+        if (legalMoves.length <= 2) {
+          return 2700 + Math.floor(Math.random() * 700);
+        }
+
+        // Opening theory moves (first 3 full moves) -> ~3 to 4 seconds
+        if (moveCount < 6) {
+          return 2900 + Math.floor(Math.random() * 1100);
+        }
+
+        const tacticalMoves = legalMoves.filter(
+          (m) => Boolean(m.captured) || Boolean(m.promotion) || m.san.includes('+') || m.san.includes('#')
+        ).length;
+        const inCheck = board.inCheck();
+
+        // Simple endgame or low-branching position -> ~3 to 4.5 seconds
+        if (legalMoves.length <= 14 && tacticalMoves <= 2 && !inCheck) {
+          return 2900 + Math.floor(Math.random() * 1400);
+        }
+
+        // Complex middlegame / high branching / tactical sharpness -> ~10 to 12 seconds
+        if (legalMoves.length >= 30 || tacticalMoves >= 6 || (inCheck && legalMoves.length >= 5)) {
+          return 10000 + Math.floor(Math.random() * 2000);
+        }
+
+        // Medium complexity position -> ~5.5 to 8.5 seconds
+        return 5500 + Math.floor(Math.random() * 3000);
+      } catch {
+        return 3500;
+      }
+    };
+
     const historyChess = createChessFromInitialFen(match.initialFen);
     const priorKeys: string[] = [historyChess.fen()];
     for (const san of match.moves) {
@@ -404,8 +443,11 @@ export const MatchArena: React.FC<MatchArenaProps> = ({
       priorKeys.push(historyChess.fen());
     }
 
-    const delayMs = autopilotEngine.responseDelayMs ?? 40;
-    const timeout = window.setTimeout(async () => {
+    const targetThinkMs = computeHumanizedThinkTimeMs(match.fen, match.moveCount);
+    let submitTimer: number | undefined;
+
+    const runAutopilotTurn = async () => {
+      const startTime = Date.now();
       try {
         let best: { from: string; to: string; promotion?: string } | null = null;
         if (autopilotEngine.id === 'computer_stockfish') {
@@ -417,7 +459,16 @@ export const MatchArena: React.FC<MatchArenaProps> = ({
           best = await computeBestBotMoveAsync(match.fen, autopilotEngine, priorKeys, workerAbort.signal);
         }
 
-        if (best && !cancelled) {
+        if (!best || cancelled) return;
+
+        const elapsed = Date.now() - startTime;
+        const remainingDelay = Math.max(0, targetThinkMs - elapsed);
+
+        await new Promise<void>((resolve) => {
+          submitTimer = window.setTimeout(resolve, remainingDelay);
+        });
+
+        if (!cancelled) {
           await submitValidatedMove({
             match,
             actorUid: user.uid,
@@ -435,12 +486,16 @@ export const MatchArena: React.FC<MatchArenaProps> = ({
           setBotThinking(false);
         }
       }
-    }, delayMs);
+    };
+
+    void runAutopilotTurn();
 
     return () => {
       cancelled = true;
       workerAbort.abort();
-      window.clearTimeout(timeout);
+      if (submitTimer !== undefined) {
+        window.clearTimeout(submitTimer);
+      }
       setBotThinking(false);
     };
   }, [

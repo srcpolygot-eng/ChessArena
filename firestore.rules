@@ -24,7 +24,11 @@ service cloud.firestore {
     }
 
     function isAdmin() {
-      return isVerified() && request.auth.token.email == 'src.polygot@gmail.com';
+      return isVerified()
+        && (
+          request.auth.token.email == 'src.polygot@gmail.com'
+          || exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        );
     }
 
     function isNotBanned() {
@@ -1000,6 +1004,18 @@ service cloud.firestore {
         && incoming().id == existing().id
         && incoming().updatedAt == request.time;
       allow delete: if isAdmin() && isValidId(docId);
+    }
+
+    // 13. Promoted Admins Registry (Super Admin src.polygot@gmail.com is always admin)
+    match /admins/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if isAdmin()
+        && isValidId(uid)
+        && incoming().uid == uid
+        && incoming().keys().hasAll(['uid', 'username', 'usernameLower', 'grantedBy', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['uid', 'username', 'usernameLower', 'grantedBy', 'grantedByEmail', 'createdAt', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(uid);
     }
   }
 }

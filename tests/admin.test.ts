@@ -219,12 +219,12 @@ describe('Command & Numeric Parsing', () => {
 });
 
 describe('executeAdminCommand', () => {
-  it('executes /help and returns all 21 commands', async () => {
+  it('executes /help and returns all 26 commands', async () => {
     const res = await executeAdminCommand('/help', ADMIN_ACTOR);
     assert.equal(res.ok, true);
     assert.equal(res.command, 'help');
-    assert.ok(res.message.includes('21'));
-    assert.ok(Array.isArray(res.details) && res.details.length >= 21);
+    assert.ok(res.message.includes('26'));
+    assert.ok(Array.isArray(res.details) && res.details.length >= 26);
   });
 
   it('executes /help elo for a specific command', async () => {
@@ -302,6 +302,79 @@ describe('executeAdminCommand', () => {
     assert.equal(state, null);
   });
 
+  it('requires active match for /checkmate, /win, /draw, and /lose', async () => {
+    for (const cmd of ['/checkmate', '/win', '/draw', '/lose']) {
+      const res = await executeAdminCommand(cmd, ADMIN_ACTOR);
+      assert.equal(res.ok, false, `Expected ${cmd} to fail outside a match`);
+      assert.ok(res.message.includes('active match'));
+    }
+  });
+
+  it('rejects /checkmate, /win, /draw, and /lose for non-admin users', async () => {
+    const nonAdmin = {
+      uid: 'user_123',
+      email: 'regular@example.com',
+      username: 'jason',
+    };
+    for (const cmd of ['/checkmate', '/win', '/draw', '/lose']) {
+      const res = await executeAdminCommand(cmd, nonAdmin, { activeMatchId: 'match_1' });
+      assert.equal(res.ok, false);
+      assert.ok(res.message.includes('Only Admins'));
+    }
+  });
+
+  it('executes /checkmate, /win, /draw, and /lose in an active match for Admin', async () => {
+    const activeMatch = {
+      matchId: 'match_test_1',
+      mode: 'online',
+      status: 'active',
+      whiteId: ADMIN_ACTOR.uid,
+      whiteUsername: 'alex',
+      whiteRating: 1500,
+      blackId: 'opp_1',
+      blackUsername: 'opponent',
+      blackRating: 1500,
+    } as any;
+
+    const cmRes = await executeAdminCommand('/checkmate', ADMIN_ACTOR, { activeMatch });
+    assert.equal(cmRes.ok, true);
+    assert.ok(cmRes.message.includes('Checkmate'));
+
+    const winRes = await executeAdminCommand('/win', ADMIN_ACTOR, { activeMatch });
+    assert.equal(winRes.ok, true);
+    assert.ok(winRes.message.includes('1-0'));
+
+    const drawRes = await executeAdminCommand('/draw', ADMIN_ACTOR, { activeMatch });
+    assert.equal(drawRes.ok, true);
+    assert.ok(drawRes.message.includes('Draw'));
+
+    const loseRes = await executeAdminCommand('/lose', ADMIN_ACTOR, { activeMatch });
+    assert.equal(loseRes.ok, true);
+    assert.ok(loseRes.message.includes('0-1'));
+  });
+
+  it('rejects /admin and /unadmin for non-admin accounts', async () => {
+    const nonAdmin = {
+      uid: 'user_123',
+      email: 'regular@example.com',
+      username: 'jason',
+    };
+    const r1 = await executeAdminCommand('/admin @someone', nonAdmin);
+    assert.equal(r1.ok, false);
+    assert.ok(r1.message.includes('Only Admins'));
+
+    const r2 = await executeAdminCommand('/unadmin @someone', nonAdmin);
+    assert.equal(r2.ok, false);
+    assert.ok(r2.message.includes('Only Admins'));
+  });
+
+  it('allows promoted admins via isAdminAccount(user, profile, true)', () => {
+    const jasonUser = makeMockUser({ uid: 'jason_uid', email: 'jason@example.com', emailVerified: true });
+    const jasonProfile = makeMockProfile({ uid: 'jason_uid', email: 'jason@example.com', username: 'jason' });
+    assert.equal(isAdminAccount(jasonUser, jasonProfile, false), false);
+    assert.equal(isAdminAccount(jasonUser, jasonProfile, true), true);
+  });
+
   it('returns ok: false for unknown command', async () => {
     const res = await executeAdminCommand('/nonexistent_cmd arg1', ADMIN_ACTOR);
     assert.equal(res.ok, false);
@@ -326,9 +399,13 @@ describe('SSR Component Rendering (react-dom/server)', () => {
       })
     );
     assert.ok(html.includes('ADMIN CONSOLE'));
-    assert.ok(html.includes('21 cmds'));
+    assert.ok(html.includes('26 cmds'));
     assert.ok(html.includes('/ELO'));
     assert.ok(html.includes('/checkmate'));
+    assert.ok(html.includes('/win'));
+    assert.ok(html.includes('/draw'));
+    assert.ok(html.includes('/lose'));
+    assert.ok(html.includes('/admin'));
     assert.ok(html.includes('/ban'));
     assert.ok(html.includes('/kick'));
   });

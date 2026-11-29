@@ -50,6 +50,7 @@ interface AdminPanelViewProps {
   firebaseUser: User | null;
   userProfile: UserPrivateProfile;
   progression: UserProgression | null;
+  isAdmin?: boolean;
   activeMatchId?: string | null;
   autopilotState?: { enabled: boolean; engine: ComputerBot } | null;
   onSetAutopilot?: (state: { enabled: boolean; engine: ComputerBot } | null) => void;
@@ -72,6 +73,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
   firebaseUser,
   userProfile,
   progression,
+  isAdmin = false,
   activeMatchId,
   autopilotState,
   onSetAutopilot,
@@ -79,15 +81,16 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
   onOpenCommandPalette,
   onToast,
 }) => {
-  const authorized = isAdminAccount(firebaseUser, userProfile);
+  const authorized = isAdminAccount(firebaseUser, userProfile, isAdmin);
 
   const adminActor: AdminActor = useMemo(
     () => ({
       uid: userProfile.uid,
       email: firebaseUser?.email || userProfile.email,
       username: userProfile.username || 'alex',
+      isAdmin: authorized,
     }),
-    [userProfile.uid, userProfile.email, userProfile.username, firebaseUser?.email]
+    [userProfile.uid, userProfile.email, userProfile.username, firebaseUser?.email, authorized]
   );
 
   const [activeTab, setActiveTab] = useState<AdminTab>('players');

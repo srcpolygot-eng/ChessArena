@@ -10,17 +10,18 @@ export const ADMIN_IN_GAME_NAME = 'alex';
  */
 export function isAdminAccount(
   firebaseUser: User | null,
-  userProfile?: UserPrivateProfile | null
+  userProfile?: UserPrivateProfile | null,
+  isPromotedAdmin = false
 ): boolean {
   if (!firebaseUser || firebaseUser.emailVerified !== true) {
     return false;
   }
   const authEmail = firebaseUser.email?.trim().toLowerCase();
-  if (authEmail !== ADMIN_EMAIL) {
-    return false;
+  if (authEmail === ADMIN_EMAIL) {
+    if (userProfile?.email && userProfile.email.trim().toLowerCase() !== ADMIN_EMAIL) {
+      return false;
+    }
+    return true;
   }
-  if (userProfile?.email && userProfile.email.trim().toLowerCase() !== ADMIN_EMAIL) {
-    return false;
-  }
-  return true;
+  return isPromotedAdmin === true;
 }

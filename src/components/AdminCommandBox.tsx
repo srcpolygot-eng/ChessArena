@@ -43,8 +43,12 @@ interface QuickChip {
 
 const QUICK_CHIPS: QuickChip[] = [
   { label: '/autopilot', template: '/autopilot' },
+  { label: '/checkmate', template: '/checkmate' },
+  { label: '/win', template: '/win' },
+  { label: '/draw', template: '/draw' },
+  { label: '/lose', template: '/lose' },
+  { label: '/admin', template: '/admin @' },
   { label: '/ELO', template: '/elo self +100' },
-  { label: '/checkmate', template: '/checkmate self +1' },
   { label: '/ban', template: '/ban ' },
   { label: '/kick', template: '/kick ' },
   { label: '/announce', template: '/announce ' },

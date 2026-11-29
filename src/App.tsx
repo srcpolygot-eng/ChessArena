@@ -104,6 +104,7 @@ function ChessArenaApp() {
     engine: ComputerBot;
   } | null>(null);
   const [currentActiveMatch, setCurrentActiveMatch] = useState<ChessMatch | null>(null);
+  const [isPromotedAdmin, setIsPromotedAdmin] = useState(false);
 
   const [emailVerifyVersion, setEmailVerifyVersion] = useState(0);
 
@@ -113,7 +114,24 @@ function ChessArenaApp() {
   const sessionStartMsRef = useRef<number>(Date.now());
   const kickHandledRef = useRef<boolean>(false);
 
-  const isAdmin = isAdminAccount(firebaseUser, userProfile);
+  const isAdmin = isAdminAccount(firebaseUser, userProfile, isPromotedAdmin);
+
+  useEffect(() => {
+    if (!firebaseUser || !firebaseUser.emailVerified) {
+      setIsPromotedAdmin(false);
+      return;
+    }
+    const unsub = onSnapshot(
+      doc(db, 'admins', firebaseUser.uid),
+      (snap) => {
+        setIsPromotedAdmin(snap.exists());
+      },
+      () => {
+        setIsPromotedAdmin(false);
+      }
+    );
+    return () => unsub();
+  }, [firebaseUser, emailVerifyVersion]);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -966,6 +984,7 @@ function ChessArenaApp() {
                   firebaseUser={firebaseUser}
                   userProfile={userProfile}
                   progression={progression}
+                  isAdmin={isAdmin}
                   activeMatchId={activeMatchId}
                   autopilotState={autopilotState}
                   onSetAutopilot={setAutopilotState}
@@ -1002,6 +1021,7 @@ function ChessArenaApp() {
               uid: userProfile.uid,
               email: firebaseUser.email || userProfile.email,
               username: userProfile.username || 'alex',
+              isAdmin,
             }}
             commandContext={{
               activeMatchId,
