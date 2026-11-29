@@ -343,18 +343,23 @@ export async function sendFriendRequest(sender: UserPrivateProfile, receiver: Pu
       throw new Error(`${receiver.username} has already sent you a friend request — check Incoming Requests.`);
     }
 
+    const safePhoto = (url?: string) => (url && url.length <= 500 ? url : '');
+    const safeName = (name?: string, fallback = 'Player') =>
+      (name || fallback).trim().slice(0, 40) || fallback;
+    const safeRating = (r?: number) => Math.min(3500, Math.max(100, Number(r) || 1200));
+
     const now = serverTimestamp();
     await setDoc(doc(db, 'friendRequests', reqId), {
       senderId: sender.uid,
       senderUsername: sender.username,
-      senderDisplayName: sender.displayName,
-      senderPhotoURL: sender.photoURL,
-      senderRating: sender.rating,
+      senderDisplayName: safeName(sender.displayName, sender.username),
+      senderPhotoURL: safePhoto(sender.photoURL),
+      senderRating: safeRating(sender.rating),
       receiverId: receiver.uid,
       receiverUsername: receiver.username,
-      receiverDisplayName: receiver.displayName,
-      receiverPhotoURL: receiver.photoURL,
-      receiverRating: receiver.rating,
+      receiverDisplayName: safeName(receiver.displayName, receiver.username),
+      receiverPhotoURL: safePhoto(receiver.photoURL),
+      receiverRating: safeRating(receiver.rating),
       status: 'pending',
       createdAt: now,
       updatedAt: now,
