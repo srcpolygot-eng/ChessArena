@@ -1,1 +1,75 @@
-PLACEHOLDER
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: default deny everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // GLOBAL PRIMITIVES
+    // =========================================================================
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isAdmin() {
+      return isVerified()
+        && (
+          request.auth.token.email == 'src.polygot@gmail.com'
+          || exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        );
+    }
+
+    function isNotBanned() {
+      return isVerified()
+        && (
+          !exists(/databases/$(database)/documents/users/$(request.auth.uid))
+          || get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('isBanned', false) != true
+        );
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidUsernameId(id) {
+      return id is string && id.size() >= 3 && id.size() <= 24 && id.matches('^[a-z0-9_]+$');
+    }
+
+    function isValidRoomCode(code) {
+      return code is string && code.size() == 6 && code.matches('^[A-Z0-9]{6}$');
+    }
+
+    function isValidOnlineStatus(status) {
+      return status is string && (status == 'online' || status == 'offline' || status == 'in_game');
+    }
+
+    function isValidSettings(s) {
+      return s is map
+        && s.keys().hasAll(['theme', 'soundEnabled', 'boardTheme', 'pieceStyle', 'animationsEnabled'])
+        && s.keys().hasOnly(['theme', 'soundEnabled', 'boardTheme', 'pieceStyle', 'animationsEnabled'])
+        && s.theme is string && (s.theme == 'dark' || s.theme == 'light')
+        && s.soundEnabled is bool
+        && s.boardTheme is string && (s.boardTheme == 'classic' || s.boardTheme == 'walnut' || s.boardTheme == 'slate' || s.boardTheme == 'emerald')
+        && s.pieceStyle is string && (s.pieceStyle == 'neo' || s.pieceStyle == 'classic' || s.pieceStyle == 'minimal')
+        && s.animationsEnabled is bool;
+    }
