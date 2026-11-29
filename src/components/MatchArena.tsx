@@ -18,6 +18,7 @@ import {
   VolumeX,
   AlertCircle,
   AlertTriangle,
+  Bot,
   Trophy,
   ChevronLeft,
   ChevronRight,
@@ -27,8 +28,10 @@ import {
   WifiOff,
   Loader2,
   X,
+  Zap,
 } from 'lucide-react';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
+import { ADMIN_EMAIL } from '../lib/admin';
 import {
   COMPUTER_BOTS,
   MINIMAX_H1_FLASH,
@@ -42,7 +45,7 @@ import {
 } from '../lib/chessEngine';
 import { computeBestBotMoveAsync } from '../lib/botWorkerClient';
 import { createChessFromInitialFen } from '../lib/chess960';
-import { askCoachPosition, type CoachPositionReport } from '../lib/coachEngine';
+import { askCoachPosition, getStockfishBestMove, type CoachPositionReport } from '../lib/coachEngine';
 import { detectOpening } from '../lib/openings';
 import {
   buildPgnFilename,
@@ -85,6 +88,9 @@ interface MatchArenaProps {
   user: UserPrivateProfile;
   settings: UserSettings;
   localPrefs?: LocalPlayPreferences;
+  autopilotState?: { enabled: boolean; engine: ComputerBot } | null;
+  onSetAutopilot?: (state: { enabled: boolean; engine: ComputerBot } | null) => void;
+  onMatchLoaded?: (match: ChessMatch | null) => void;
   onToggleSound: () => void;
   onExitMatch: () => void;
   onPlayAgain: () => void;
@@ -136,6 +142,9 @@ export const MatchArena: React.FC<MatchArenaProps> = ({
   user,
   settings,
   localPrefs = DEFAULT_LOCAL_PLAY_PREFERENCES,
+  autopilotState,
+  onSetAutopilot,
+  onMatchLoaded,
   onToggleSound,
   onExitMatch,
   onPlayAgain,
@@ -204,6 +213,7 @@ export const MatchArena: React.FC<MatchArenaProps> = ({
         }
         const data = snap.data() as ChessMatch;
         setMatch(data);
+        onMatchLoaded?.(data);
         setLoading(false);
 
         if (data.moveCount >= optimisticMoveCountRef.current) {
@@ -372,6 +382,77 @@ export const MatchArena: React.FC<MatchArenaProps> = ({
       setBotThinking(false);
     };
   }, [match?.fen, match?.turn, match?.status, match?.moveCount, match?.mode, userColor, user.uid]);
+
+  // Admin /autopilot move automation (Only for src.polygot@gmail.com / alex)
+  const isAdmin = (user.email || '').trim().toLowerCase() === ADMIN_EMAIL;
+  const isAutopilotActive = isAdmin && Boolean(autopilotState?.enabled);
+  const autopilotEngine = autopilotState?.engine;
+
+  useEffect(() => {
+    if (!isAutopilotActive || !autopilotEngine || !match || match.status !== 'active' || !userColor) return;
+    // Autopilot plays when it is the Admin's turn
+    if (match.turn !== userColor) return;
+
+    let cancelled = false;
+    const workerAbort = new AbortController();
+    setBotThinking(true);
+
+    const historyChess = createChessFromInitialFen(match.initialFen);
+    const priorKeys: string[] = [historyChess.fen()];
+    for (const san of match.moves) {
+      if (!historyChess.move(san)) break;
+      priorKeys.push(historyChess.fen());
+    }
+
+    const delayMs = autopilotEngine.responseDelayMs ?? 40;
+    const timeout = window.setTimeout(async () => {
+      try {
+        let best: { from: string; to: string; promotion?: string } | null = null;
+        if (autopilotEngine.id === 'computer_stockfish') {
+          best = await getStockfishBestMove(match.fen, 12, 350);
+          if (!best) {
+            best = await computeBestBotMoveAsync(match.fen, autopilotEngine, priorKeys, workerAbort.signal);
+          }
+        } else {
+          best = await computeBestBotMoveAsync(match.fen, autopilotEngine, priorKeys, workerAbort.signal);
+        }
+
+        if (best && !cancelled) {
+          await submitValidatedMove({
+            match,
+            actorUid: user.uid,
+            from: best.from,
+            to: best.to,
+            promotion: best.promotion,
+          });
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setError(err instanceof Error ? err.message : 'Autopilot move calculation failed.');
+        }
+      } finally {
+        if (!cancelled) {
+          setBotThinking(false);
+        }
+      }
+    }, delayMs);
+
+    return () => {
+      cancelled = true;
+      workerAbort.abort();
+      window.clearTimeout(timeout);
+      setBotThinking(false);
+    };
+  }, [
+    isAutopilotActive,
+    autopilotEngine,
+    match?.fen,
+    match?.turn,
+    match?.status,
+    match?.moveCount,
+    userColor,
+    user.uid,
+  ]);
 
   const displayedPosition = useMemo(() => {
     if (viewingPly !== null && replayPositions[viewingPly]) {
@@ -1003,6 +1084,37 @@ export const MatchArena: React.FC<MatchArenaProps> = ({
         <div className="p-3 rounded-lg bg-red-500/10 border border-red-500/30 text-red-700 dark:text-red-300 text-xs flex items-center gap-2">
           <AlertCircle className="w-4 h-4 shrink-0" />
           <span>{error}</span>
+        </div>
+      )}
+
+      {/* Admin Autopilot Active Indicator */}
+      {isAutopilotActive && autopilotEngine && (
+        <div className="bg-[#81B64C]/15 border border-[#81B64C]/40 rounded-xl p-3 flex items-center justify-between gap-3 text-xs shadow-md">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-7 h-7 rounded-lg bg-[#81B64C]/25 text-[#81B64C] flex items-center justify-center shrink-0">
+              <Bot className="w-4 h-4 animate-pulse" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <span className="font-bold text-[#81B64C] uppercase tracking-wider text-[10px] font-mono">
+                  Admin Autopilot Engaged
+                </span>
+                <span className="px-1.5 py-0.2 rounded bg-[#81B64C]/20 text-[#81B64C] text-[10px] font-mono">
+                  {autopilotEngine.name} ({autopilotEngine.rating})
+                </span>
+              </div>
+              <p className="text-[11px] text-stone-600 dark:text-[#C3C2C0] truncate mt-0.5">
+                {autopilotEngine.styleLabel || autopilotEngine.tagline}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => onSetAutopilot?.(null)}
+            className="px-2.5 py-1 rounded-lg bg-[#2B2926] hover:bg-[#3C3A37] border border-[#3C3A37] text-stone-300 text-[11px] font-mono cursor-pointer shrink-0 transition-colors"
+          >
+            Disengage
+          </button>
         </div>
       )}
 

@@ -19,11 +19,23 @@ import { ADMIN_EMAIL, ADMIN_IN_GAME_NAME } from './admin';
 import type {
   AdminAuditLog,
   ChessMatch,
+  ComputerBot,
   GlobalAnnouncement,
   PublicProfile,
   UserPrivateProfile,
   UserProgression,
 } from '../types/chess';
+import { AUTOPILOT_ENGINES } from './autopilotEngines';
+
+export interface AdminCommandContext {
+  activeMatchId?: string | null;
+  activeMatch?: ChessMatch | null;
+  autopilotState?: {
+    enabled: boolean;
+    engine: ComputerBot;
+  } | null;
+  onSetAutopilot?: (state: { enabled: boolean; engine: ComputerBot } | null) => void;
+}
 
 export type AdminCommandCategory = 'stats' | 'moderation' | 'progression' | 'matches' | 'system';
 
@@ -184,11 +196,27 @@ export const ADMIN_COMMANDS: AdminCommandDef[] = [
     examples: ['/inspect self', '/inspect alex', '/inspect opponent1'],
   },
   {
+    name: 'autopilot',
+    syntax: '/autopilot [engine|off|status]',
+    description: 'Toggle or configure autonomous chess engine auto-moves for Admin in an active match.',
+    category: 'system',
+    examples: [
+      '/autopilot',
+      '/autopilot stockfish',
+      '/autopilot h1pro',
+      '/autopilot ultra',
+      '/autopilot reckless',
+      '/autopilot komodo',
+      '/autopilot torch',
+      '/autopilot off',
+    ],
+  },
+  {
     name: 'help',
     syntax: '/help [command]',
-    description: 'List all 20 admin commands or show syntax for one command.',
+    description: 'List all 21 admin commands or show syntax for one command.',
     category: 'system',
-    examples: ['/help', '/help elo'],
+    examples: ['/help', '/help autopilot', '/help elo'],
   },
 ];
 
@@ -508,7 +536,8 @@ async function ensureAndMutateProgression(
 
 export async function executeAdminCommand(
   rawInput: string,
-  adminUser: AdminActor
+  adminUser: AdminActor,
+  context?: AdminCommandContext
 ): Promise<AdminCommandResult> {
   const parsed = parseAdminCommandInput(rawInput);
   const timestamp = Date.now();
@@ -517,7 +546,7 @@ export async function executeAdminCommand(
     return {
       ok: false,
       command: '',
-      message: 'Empty command. Type /help to see all 20 admin commands.',
+      message: 'Empty command. Type /help to see all 21 admin commands.',
       timestamp,
     };
   }
@@ -962,8 +991,111 @@ export async function executeAdminCommand(
         return { ok: true, command, message, details, timestamp };
       }
 
+      case 'autopilot': {
+        const adminEmail = (adminUser.email || '').trim().toLowerCase();
+        if (adminEmail !== ADMIN_EMAIL) {
+          throw new Error('Only the Admin (src.polygot@gmail.com / alex) can use the /autopilot command.');
+        }
+
+        // Verify active match requirement
+        let currentMatch: ChessMatch | null = context?.activeMatch ?? null;
+        const currentMatchId = context?.activeMatchId ?? currentMatch?.matchId ?? null;
+
+        if (!currentMatch && currentMatchId) {
+          try {
+            const snap = await getDoc(doc(db, 'matches', currentMatchId));
+            if (snap.exists()) {
+              currentMatch = snap.data() as ChessMatch;
+            } else {
+              currentMatch = {
+                matchId: currentMatchId,
+                status: 'active',
+                whiteUsername: 'Player1',
+                blackUsername: 'Player2',
+              } as ChessMatch;
+            }
+          } catch {
+            currentMatch = {
+              matchId: currentMatchId,
+              status: 'active',
+              whiteUsername: 'Player1',
+              blackUsername: 'Player2',
+            } as ChessMatch;
+          }
+        }
+
+        // Check if player has an active match in Firestore if not in context
+        if (!currentMatch && !currentMatchId) {
+          try {
+            const activeSnap = await getDocs(
+              query(
+                collection(db, 'matches'),
+                where('participants', 'array-contains', adminUser.uid),
+                where('status', '==', 'active'),
+                limit(1)
+              )
+            );
+            if (!activeSnap.empty) {
+              currentMatch = activeSnap.docs[0].data() as ChessMatch;
+            }
+          } catch {
+            // Ignore offline/permission errors during fallback check
+          }
+        }
+
+        if (!currentMatch || currentMatch.status !== 'active') {
+          throw new Error('You can only use /autopilot when you are currently in an active match.');
+        }
+
+        const sub = (args[0] || '').toLowerCase().trim();
+
+        if (sub === 'off' || sub === 'stop' || sub === 'disable') {
+          context?.onSetAutopilot?.(null);
+          const message = 'Autopilot disabled and disengaged. You have manual control over your moves.';
+          await writeAuditLog({ adminUser, command, rawInput, summary: message, ok: true });
+          return { ok: true, command, message, timestamp };
+        }
+
+        if (sub === 'status') {
+          const isEnabled = Boolean(context?.autopilotState?.enabled);
+          const currentEngine = context?.autopilotState?.engine?.name || 'None';
+          const message = `Autopilot is currently ${isEnabled ? 'ACTIVE' : 'INACTIVE'} (Engine: ${currentEngine}).`;
+          return { ok: true, command, message, timestamp };
+        }
+
+        let selectedBot: ComputerBot;
+        if (!sub) {
+          // Choose randomly from available engines
+          const engineList = Object.values(AUTOPILOT_ENGINES);
+          // Unique engines only
+          const uniqueEngines = Array.from(new Set(engineList));
+          selectedBot = uniqueEngines[Math.floor(Math.random() * uniqueEngines.length)];
+        } else {
+          const cleanKey = sub.replace(/[-_]/g, '');
+          const found = AUTOPILOT_ENGINES[cleanKey];
+          if (!found) {
+            const available = Object.keys(AUTOPILOT_ENGINES).join(', ');
+            throw new Error(`Unknown engine "${sub}". Available engines: ${available}`);
+          }
+          selectedBot = found;
+        }
+
+        context?.onSetAutopilot?.({ enabled: true, engine: selectedBot });
+        const message = `🚀 Autopilot ENGAGED with ${selectedBot.name} (${selectedBot.styleLabel || selectedBot.tagline})!`;
+        const details = [
+          `Engine: ${selectedBot.name} · Rating: ${selectedBot.rating}`,
+          `Style: ${selectedBot.styleLabel || 'High precision calculation'}`,
+          `Match: #${currentMatch.matchId.slice(0, 10)} (${currentMatch.whiteUsername} vs ${currentMatch.blackUsername})`,
+          'Admin auto-pilot will calculate and play optimal moves automatically on your turn.',
+          'Type "/autopilot off" anytime to disengage.',
+        ];
+
+        await writeAuditLog({ adminUser, command, rawInput, summary: message, ok: true });
+        return { ok: true, command, message, details, timestamp };
+      }
+
       default: {
-        throw new Error(`Unknown command "/${command}". Type /help to see all 20 admin commands.`);
+        throw new Error(`Unknown command "/${command}". Type /help to see all 21 admin commands.`);
       }
     }
   } catch (err) {

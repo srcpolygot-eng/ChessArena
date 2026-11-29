@@ -68,11 +68,108 @@ export const MINIMAX_H1_ULTRA: ComputerBot = {
   timeBudgetMs: 1100,
 };
 
+export const BOT_RECKLESS: ComputerBot = {
+  id: 'computer_reckless',
+  difficulty: 'flash',
+  name: 'Reckless',
+  username: 'Reckless_Bot',
+  rating: 2200,
+  titleTag: 'BOT',
+  badge: 'Hyper-Aggressive · Sacrificial',
+  styleLabel: 'Furious Attacks & Wild Sacrifices',
+  greeting: 'Defense is for cowards! Prepare for an all-out assault on your king.',
+  tagline:
+    'Furious tactical engine that hunts king attacks and piece sacrifices with high dynamic momentum.',
+  avatar: BOT_FLASH_IMAGE,
+  depth: 6,
+  blunderChance: 0,
+  responseDelayMs: 25,
+  timeBudgetMs: 180,
+};
+
+export const BOT_KOMODO_DRAGON: ComputerBot = {
+  id: 'computer_komodo_dragon',
+  difficulty: 'ultra',
+  name: 'Komodo Dragon',
+  username: 'Komodo_Dragon',
+  rating: 3250,
+  titleTag: 'GM',
+  badge: 'Grandmaster · Positional Beast',
+  styleLabel: 'Deep Positional Squeeze & Precision',
+  greeting: 'Every square belongs to the dragon. Play precisely or be constricted.',
+  tagline:
+    'World-champion caliber engine renowned for active piece harmony, deep endgame technique, and quiet positional domination.',
+  avatar: BOT_GRANDMASTER_IMAGE,
+  depth: 9,
+  blunderChance: 0,
+  responseDelayMs: 40,
+  timeBudgetMs: 950,
+};
+
+export const BOT_TORCH: ComputerBot = {
+  id: 'computer_torch',
+  difficulty: 'ultra',
+  name: 'Torch',
+  username: 'Torch_Engine',
+  rating: 3400,
+  titleTag: 'GM',
+  badge: 'Modern NNUE Powerhouse',
+  styleLabel: 'Dynamic Initiative & Relentless Pressure',
+  greeting: 'Igniting the board with cutting-edge evaluation and unstoppable initiative.',
+  tagline:
+    'High-octane modern engine with aggressive piece play, deep tactical calculation, and king hunting.',
+  avatar: BOT_TACTICIAN_IMAGE,
+  depth: 9,
+  blunderChance: 0,
+  responseDelayMs: 40,
+  timeBudgetMs: 1050,
+};
+
+export const BOT_STOCKFISH: ComputerBot = {
+  id: 'computer_stockfish',
+  difficulty: 'ultra',
+  name: 'Stockfish 19',
+  username: 'Stockfish_19',
+  rating: 3500,
+  titleTag: 'GM',
+  badge: 'The World Champion Engine',
+  styleLabel: 'Absolute Tactical Perfection',
+  greeting: 'Evaluating 50 million nodes. There is no escape from accurate calculation.',
+  tagline:
+    'Undisputed pinnacle of chess computation. Unforgiving precision, flawless tactical sight, and clinical conversion.',
+  avatar: BOT_ULTRA_IMAGE,
+  depth: 10,
+  blunderChance: 0,
+  responseDelayMs: 45,
+  timeBudgetMs: 1200,
+};
+
 export const COMPUTER_BOTS: ComputerBot[] = [
   MINIMAX_H1_FLASH,
   MINIMAX_H1_PRO,
   MINIMAX_H1_ULTRA,
+  BOT_RECKLESS,
+  BOT_KOMODO_DRAGON,
+  BOT_TORCH,
+  BOT_STOCKFISH,
 ];
+
+export const AUTOPILOT_ENGINES: Record<string, ComputerBot> = {
+  flash: MINIMAX_H1_FLASH,
+  h1flash: MINIMAX_H1_FLASH,
+  pro: MINIMAX_H1_PRO,
+  h1pro: MINIMAX_H1_PRO,
+  ultra: MINIMAX_H1_ULTRA,
+  h1ultra: MINIMAX_H1_ULTRA,
+  h1: MINIMAX_H1_ULTRA,
+  reckless: BOT_RECKLESS,
+  komodo: BOT_KOMODO_DRAGON,
+  komododragon: BOT_KOMODO_DRAGON,
+  dragon: BOT_KOMODO_DRAGON,
+  torch: BOT_TORCH,
+  stockfish: BOT_STOCKFISH,
+  sf: BOT_STOCKFISH,
+};
 
 export interface UpcomingBotModel {
   id: string;

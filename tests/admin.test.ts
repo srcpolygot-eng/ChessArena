@@ -143,14 +143,15 @@ describe('ADMIN_COMMANDS Registry', () => {
     'clearqueue',
     'announce',
     'inspect',
+    'autopilot',
     'help',
   ];
 
-  it('registers at least 20 admin commands', () => {
-    assert.ok(ADMIN_COMMANDS.length >= 20, `Expected >= 20 commands, got ${ADMIN_COMMANDS.length}`);
+  it('registers at least 21 admin commands', () => {
+    assert.ok(ADMIN_COMMANDS.length >= 21, `Expected >= 21 commands, got ${ADMIN_COMMANDS.length}`);
   });
 
-  it('contains all 20 required commands with valid metadata', () => {
+  it('contains all 21 required commands with valid metadata', () => {
     const names = new Set(ADMIN_COMMANDS.map((c) => c.name));
     for (const cmd of REQUIRED_COMMANDS) {
       assert.ok(names.has(cmd), `Missing required command: ${cmd}`);
@@ -218,12 +219,12 @@ describe('Command & Numeric Parsing', () => {
 });
 
 describe('executeAdminCommand', () => {
-  it('executes /help and returns all 20 commands', async () => {
+  it('executes /help and returns all 21 commands', async () => {
     const res = await executeAdminCommand('/help', ADMIN_ACTOR);
     assert.equal(res.ok, true);
     assert.equal(res.command, 'help');
-    assert.ok(res.message.includes('20'));
-    assert.ok(Array.isArray(res.details) && res.details.length >= 20);
+    assert.ok(res.message.includes('21'));
+    assert.ok(Array.isArray(res.details) && res.details.length >= 21);
   });
 
   it('executes /help elo for a specific command', async () => {
@@ -232,6 +233,73 @@ describe('executeAdminCommand', () => {
     assert.equal(res.command, 'help');
     assert.ok(res.message.includes('/elo'));
     assert.ok(res.details && res.details.length > 0);
+  });
+
+  it('executes /help autopilot for autopilot command', async () => {
+    const res = await executeAdminCommand('/help autopilot', ADMIN_ACTOR);
+    assert.equal(res.ok, true);
+    assert.equal(res.command, 'help');
+    assert.ok(res.message.includes('/autopilot'));
+    assert.ok(res.details && res.details.length > 0);
+  });
+
+  it('requires active match when running /autopilot without match context', async () => {
+    const res = await executeAdminCommand('/autopilot', ADMIN_ACTOR);
+    assert.equal(res.ok, false);
+    assert.ok(res.message.includes('active match'));
+  });
+
+  it('rejects /autopilot for non-admin accounts', async () => {
+    const nonAdmin = {
+      uid: 'user_123',
+      email: 'regular@example.com',
+      username: 'alex',
+      displayName: 'Alex Fake',
+    };
+    const res = await executeAdminCommand('/autopilot', nonAdmin, { activeMatchId: 'match_1' });
+    assert.equal(res.ok, false);
+    assert.ok(res.message.includes('Only the Admin'));
+  });
+
+  it('activates /autopilot with specific engine when in active match', async () => {
+    let state: any = null;
+    const res = await executeAdminCommand('/autopilot stockfish', ADMIN_ACTOR, {
+      activeMatchId: 'match_abc',
+      onSetAutopilot: (s) => {
+        state = s;
+      },
+    });
+    assert.equal(res.ok, true);
+    assert.ok(res.message.includes('Stockfish'));
+    assert.ok(state && state.enabled === true);
+    assert.equal(state.engine.name, 'Stockfish 19');
+  });
+
+  it('activates /autopilot with random engine when no engine specified', async () => {
+    let state: any = null;
+    const res = await executeAdminCommand('/autopilot', ADMIN_ACTOR, {
+      activeMatchId: 'match_abc',
+      onSetAutopilot: (s) => {
+        state = s;
+      },
+    });
+    assert.equal(res.ok, true);
+    assert.ok(state && state.enabled === true);
+    assert.ok(state.engine && typeof state.engine.name === 'string');
+  });
+
+  it('disables /autopilot when off is passed', async () => {
+    let state: any = { enabled: true };
+    const res = await executeAdminCommand('/autopilot off', ADMIN_ACTOR, {
+      activeMatchId: 'match_abc',
+      autopilotState: state,
+      onSetAutopilot: (s) => {
+        state = s;
+      },
+    });
+    assert.equal(res.ok, true);
+    assert.ok(res.message.includes('disengaged'));
+    assert.equal(state, null);
   });
 
   it('returns ok: false for unknown command', async () => {
@@ -258,7 +326,7 @@ describe('SSR Component Rendering (react-dom/server)', () => {
       })
     );
     assert.ok(html.includes('ADMIN CONSOLE'));
-    assert.ok(html.includes('20 cmds'));
+    assert.ok(html.includes('21 cmds'));
     assert.ok(html.includes('/ELO'));
     assert.ok(html.includes('/checkmate'));
     assert.ok(html.includes('/ban'));

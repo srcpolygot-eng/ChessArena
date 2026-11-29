@@ -29,6 +29,7 @@ import { MINIMAX_H1_ULTRA } from './lib/chessEngine';
 import {
   DEFAULT_USER_SETTINGS,
   type ChessMatch,
+  type ComputerBot,
   type FriendRequest,
   type Friendship,
   type GlobalAnnouncement,
@@ -98,6 +99,11 @@ function ChessArenaApp() {
   const [announcement, setAnnouncement] = useState<GlobalAnnouncement | null>(null);
   const [dismissedAnnouncementKey, setDismissedAnnouncementKey] = useState<string | null>(null);
   const [isCommandBoxOpen, setIsCommandBoxOpen] = useState(false);
+  const [autopilotState, setAutopilotState] = useState<{
+    enabled: boolean;
+    engine: ComputerBot;
+  } | null>(null);
+  const [currentActiveMatch, setCurrentActiveMatch] = useState<ChessMatch | null>(null);
 
   const [emailVerifyVersion, setEmailVerifyVersion] = useState(0);
 
@@ -811,10 +817,19 @@ function ChessArenaApp() {
               user={userProfile}
               settings={effectiveSettings}
               localPrefs={localPrefs}
+              autopilotState={autopilotState}
+              onSetAutopilot={setAutopilotState}
+              onMatchLoaded={setCurrentActiveMatch}
               onToggleSound={handleToggleSound}
-              onExitMatch={() => setActiveMatchId(null)}
+              onExitMatch={() => {
+                setActiveMatchId(null);
+                setCurrentActiveMatch(null);
+                setAutopilotState(null);
+              }}
               onPlayAgain={() => {
                 setActiveMatchId(null);
+                setCurrentActiveMatch(null);
+                setAutopilotState(null);
                 setActiveNav('play');
               }}
             />
@@ -951,6 +966,9 @@ function ChessArenaApp() {
                   firebaseUser={firebaseUser}
                   userProfile={userProfile}
                   progression={progression}
+                  activeMatchId={activeMatchId}
+                  autopilotState={autopilotState}
+                  onSetAutopilot={setAutopilotState}
                   onViewProfile={handleViewProfile}
                   onOpenCommandPalette={() => setIsCommandBoxOpen(true)}
                   onToast={showToast}
@@ -984,6 +1002,12 @@ function ChessArenaApp() {
               uid: userProfile.uid,
               email: firebaseUser.email || userProfile.email,
               username: userProfile.username || 'alex',
+            }}
+            commandContext={{
+              activeMatchId,
+              activeMatch: currentActiveMatch,
+              autopilotState,
+              onSetAutopilot: setAutopilotState,
             }}
           />
         </>

@@ -11,6 +11,7 @@ import {
   ADMIN_COMMANDS,
   executeAdminCommand,
   type AdminActor,
+  type AdminCommandContext,
   type AdminCommandDef,
   type AdminCommandResult,
 } from '../lib/adminService';
@@ -18,6 +19,7 @@ import {
 export interface AdminCommandBoxProps {
   mode: 'embedded' | 'modal';
   adminUser: AdminActor;
+  commandContext?: AdminCommandContext;
   isOpen?: boolean;
   onClose?: () => void;
   onCommandExecuted?: (result: AdminCommandResult) => void;
@@ -40,6 +42,7 @@ interface QuickChip {
 }
 
 const QUICK_CHIPS: QuickChip[] = [
+  { label: '/autopilot', template: '/autopilot' },
   { label: '/ELO', template: '/elo self +100' },
   { label: '/checkmate', template: '/checkmate self +1' },
   { label: '/ban', template: '/ban ' },
@@ -61,6 +64,7 @@ function formatTime(ts: number): string {
 export const AdminCommandBox: React.FC<AdminCommandBoxProps> = ({
   mode,
   adminUser,
+  commandContext,
   isOpen = true,
   onClose,
   onCommandExecuted,
@@ -171,7 +175,7 @@ export const AdminCommandBox: React.FC<AdminCommandBoxProps> = ({
     setInput('');
 
     try {
-      const result = await executeAdminCommand(raw, adminUser);
+      const result = await executeAdminCommand(raw, adminUser, commandContext);
       const tone: LogEntry['tone'] = !result.ok
         ? 'error'
         : result.command === 'help' || result.command === 'inspect'

@@ -477,3 +477,18 @@ export async function getCoachPracticeMove(
     promotion: chosenUci.length >= 5 ? (chosenUci[4] as PieceSymbol) : undefined,
   };
 }
+
+export async function getStockfishBestMove(
+  fen: string,
+  depth = 12,
+  movetimeMs = 400
+): Promise<{ from: string; to: string; promotion?: string } | null> {
+  const report = await coachSingleton.analyze(fen, { depth, movetimeMs, multiPv: 1 });
+  const chosenUci = report.bestMoveUci || (report.lines[0]?.firstMoveUci ?? '');
+  if (!chosenUci || chosenUci.length < 4) return null;
+  return {
+    from: chosenUci.slice(0, 2),
+    to: chosenUci.slice(2, 4),
+    promotion: chosenUci.length >= 5 ? chosenUci[4] : undefined,
+  };
+}

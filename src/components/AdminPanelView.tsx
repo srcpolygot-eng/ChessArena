@@ -37,6 +37,7 @@ import {
 import type {
   AdminAuditLog,
   ChessMatch,
+  ComputerBot,
   GlobalAnnouncement,
   PublicProfile,
   UserPrivateProfile,
@@ -49,6 +50,9 @@ interface AdminPanelViewProps {
   firebaseUser: User | null;
   userProfile: UserPrivateProfile;
   progression: UserProgression | null;
+  activeMatchId?: string | null;
+  autopilotState?: { enabled: boolean; engine: ComputerBot } | null;
+  onSetAutopilot?: (state: { enabled: boolean; engine: ComputerBot } | null) => void;
   onViewProfile: (uid: string) => void;
   onOpenCommandPalette?: () => void;
   onToast?: (msg: string) => void;
@@ -68,6 +72,9 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
   firebaseUser,
   userProfile,
   progression,
+  activeMatchId,
+  autopilotState,
+  onSetAutopilot,
   onViewProfile,
   onOpenCommandPalette,
   onToast,
@@ -269,6 +276,11 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
       <AdminCommandBox
         mode="embedded"
         adminUser={adminActor}
+        commandContext={{
+          activeMatchId,
+          autopilotState,
+          onSetAutopilot,
+        }}
         onCommandExecuted={() => void refreshAll()}
       />
 
