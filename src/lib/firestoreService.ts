@@ -19,6 +19,7 @@ import { db, handleFirestoreError, OperationType } from './firebase';
 import { calculateEloDeltas, validateMoveAuthoritatively } from './chessEngine';
 import { getChess960Position, randomChess960Id, STANDARD_START_FEN } from './chess960';
 import { computeNextRewardClaim, getLocalDateKey, getYesterdayDateKey } from './rewardsAndStreaks';
+import { sanitizePhotoURL } from './avatarUpload';
 import {
   DEFAULT_USER_SETTINGS,
   type ChessMatch,
@@ -55,18 +56,7 @@ export function sanitizeDisplayName(raw: string): string {
   return cleaned.length > 0 ? cleaned : 'Chess Player';
 }
 
-export function sanitizePhotoURL(raw: string): string {
-  const trimmed = raw.trim().slice(0, 500);
-  if (!trimmed) return '';
-  if (
-    trimmed.startsWith('https://') ||
-    trimmed.startsWith('http://') ||
-    trimmed.startsWith('/src/assets/')
-  ) {
-    return trimmed;
-  }
-  return '';
-}
+export { sanitizePhotoURL };
 
 export async function isUsernameAvailable(username: string): Promise<boolean> {
   const lower = username.trim().toLowerCase();
@@ -354,7 +344,7 @@ export async function sendFriendRequest(sender: UserPrivateProfile, receiver: Pu
       throw new Error(`${receiver.username} has already sent you a friend request — check Incoming Requests.`);
     }
 
-    const safePhoto = (url?: string) => (url && url.length <= 500 ? url : '');
+    const safePhoto = (url?: string) => sanitizePhotoURL(url || '');
     const safeName = (name?: string, fallback = 'Player') =>
       (name || fallback).trim().slice(0, 40) || fallback;
     const safeRating = (r?: number) => Math.min(3500, Math.max(100, Number(r) || 1200));

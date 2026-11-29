@@ -98,7 +98,7 @@ service cloud.firestore {
         && isValidUsernameId(data.usernameLower)
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 40
         && data.email is string && data.email.size() <= 254
-        && data.photoURL is string && data.photoURL.size() <= 500
+        && data.photoURL is string && data.photoURL.size() <= 32768
         && data.rating is number && data.rating >= 100 && data.rating <= 3500
         && data.gamesPlayed is int && data.gamesPlayed >= 0 && data.gamesPlayed <= 100000
         && data.wins is int && data.wins >= 0 && data.wins <= 100000
@@ -141,7 +141,7 @@ service cloud.firestore {
         && data.username is string && data.username.size() >= 3 && data.username.size() <= 24 && data.username.matches('^[a-zA-Z0-9_]+$')
         && isValidUsernameId(data.usernameLower)
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 40
-        && data.photoURL is string && data.photoURL.size() <= 500
+        && data.photoURL is string && data.photoURL.size() <= 32768
         && data.rating is number && data.rating >= 100 && data.rating <= 3500
         && data.gamesPlayed is int && data.gamesPlayed >= 0 && data.gamesPlayed <= 100000
         && data.wins is int && data.wins >= 0 && data.wins <= 100000
@@ -188,11 +188,11 @@ service cloud.firestore {
         && data.senderId != data.receiverId
         && data.senderUsername is string && data.senderUsername.size() >= 3 && data.senderUsername.size() <= 24
         && data.senderDisplayName is string && data.senderDisplayName.size() >= 1 && data.senderDisplayName.size() <= 40
-        && data.senderPhotoURL is string && data.senderPhotoURL.size() <= 500
+        && data.senderPhotoURL is string && data.senderPhotoURL.size() <= 32768
         && data.senderRating is number && data.senderRating >= 100 && data.senderRating <= 3500
         && data.receiverUsername is string && data.receiverUsername.size() >= 3 && data.receiverUsername.size() <= 24
         && data.receiverDisplayName is string && data.receiverDisplayName.size() >= 1 && data.receiverDisplayName.size() <= 40
-        && data.receiverPhotoURL is string && data.receiverPhotoURL.size() <= 500
+        && data.receiverPhotoURL is string && data.receiverPhotoURL.size() <= 32768
         && data.receiverRating is number && data.receiverRating >= 100 && data.receiverRating <= 3500
         && data.status is string && (data.status == 'pending' || data.status == 'accepted' || data.status == 'rejected')
         && data.createdAt is timestamp
@@ -224,7 +224,7 @@ service cloud.firestore {
         && isValidId(data.uid)
         && data.username is string && data.username.size() >= 3 && data.username.size() <= 24
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 40
-        && data.photoURL is string && data.photoURL.size() <= 500
+        && data.photoURL is string && data.photoURL.size() <= 32768
         && data.rating is number && data.rating >= 100 && data.rating <= 3500
         && data.status is string && (data.status == 'waiting' || data.status == 'matched')
         && data.isOpen is bool
@@ -261,7 +261,7 @@ service cloud.firestore {
         && data.senderId != data.receiverId
         && data.senderUsername is string && data.senderUsername.size() >= 3 && data.senderUsername.size() <= 24
         && data.senderDisplayName is string && data.senderDisplayName.size() >= 1 && data.senderDisplayName.size() <= 40
-        && data.senderPhotoURL is string && data.senderPhotoURL.size() <= 500
+        && data.senderPhotoURL is string && data.senderPhotoURL.size() <= 32768
         && data.senderRating is number && data.senderRating >= 100 && data.senderRating <= 3500
         && data.receiverUsername is string && data.receiverUsername.size() >= 3 && data.receiverUsername.size() <= 24
         && data.receiverDisplayName is string && data.receiverDisplayName.size() >= 1 && data.receiverDisplayName.size() <= 40
@@ -301,12 +301,12 @@ service cloud.firestore {
         && data.whiteId is string && data.whiteId.size() <= 128
         && data.whiteUsername is string && data.whiteUsername.size() <= 40
         && data.whiteDisplayName is string && data.whiteDisplayName.size() <= 40
-        && data.whitePhotoURL is string && data.whitePhotoURL.size() <= 500
+        && data.whitePhotoURL is string && data.whitePhotoURL.size() <= 32768
         && data.whiteRating is number && data.whiteRating >= 100 && data.whiteRating <= 3500
         && data.blackId is string && data.blackId.size() <= 128
         && data.blackUsername is string && data.blackUsername.size() <= 40
         && data.blackDisplayName is string && data.blackDisplayName.size() <= 40
-        && data.blackPhotoURL is string && data.blackPhotoURL.size() <= 500
+        && data.blackPhotoURL is string && data.blackPhotoURL.size() <= 32768
         && data.blackRating is number && data.blackRating >= 100 && data.blackRating <= 3500
         && data.participants is list && data.participants.size() >= 1 && data.participants.size() <= 2
         && data.participants[0] is string

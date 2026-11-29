@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   createUserWithEmailAndPassword,
   sendEmailVerification,
@@ -8,13 +8,14 @@ import {
   signOut,
   type User,
 } from 'firebase/auth';
-import { Crown, Mail, Lock, ArrowRight, CheckCircle2, AlertCircle, RefreshCw, LogOut, UserCheck, ArrowLeftRight } from 'lucide-react';
+import { Crown, Mail, Lock, ArrowRight, CheckCircle2, AlertCircle, RefreshCw, LogOut, UserCheck, ArrowLeftRight, Upload } from 'lucide-react';
 import { auth, googleProvider } from '../lib/firebase';
 import {
   createUserProfileAtomic,
   isUsernameAvailable,
   validateUsernameFormat,
 } from '../lib/firestoreService';
+import { processAvatarImageFile } from '../lib/avatarUpload';
 import {
   BOT_ULTRA_IMAGE,
   CHESS_ARENA_UI_IMAGE,
@@ -51,6 +52,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   const [username, setUsername] = useState('');
   const [displayName, setDisplayName] = useState(firebaseUser?.displayName || '');
   const [selectedAvatar, setSelectedAvatar] = useState(firebaseUser?.photoURL || '');
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
+  const avatarInputRef = useRef<HTMLInputElement>(null);
   const [usernameStatus, setUsernameStatus] = useState<'idle' | 'checking' | 'available' | 'taken' | 'invalid'>('idle');
   const [usernameHint, setUsernameHint] = useState<string | null>(null);
 
@@ -666,6 +669,37 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                           <PlayerAvatar src={url} name={`Preset ${idx + 1}`} size="sm" />
                         </button>
                       ))}
+                      <input
+                        ref={avatarInputRef}
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={async (e) => {
+                          const file = e.target.files?.[0];
+                          e.target.value = '';
+                          if (!file) return;
+                          setError(null);
+                          setUploadingAvatar(true);
+                          try {
+                            const dataUrl = await processAvatarImageFile(file);
+                            setSelectedAvatar(dataUrl);
+                          } catch (err) {
+                            setError(err instanceof Error ? err.message : 'Failed to process image.');
+                          } finally {
+                            setUploadingAvatar(false);
+                          }
+                        }}
+                      />
+                      <button
+                        type="button"
+                        disabled={uploadingAvatar}
+                        onClick={() => avatarInputRef.current?.click()}
+                        className="px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-[#1F1E1B] border border-slate-200 dark:border-[#3C3A37] hover:bg-slate-200 dark:hover:bg-[#312F2C] text-xs font-medium text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer"
+                        title="Upload custom image"
+                      >
+                        <Upload className="w-3.5 h-3.5" />
+                        {uploadingAvatar ? 'Processing...' : 'Upload'}
+                      </button>
                     </div>
                   </div>
                 </div>

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Edit3,
   Check,
@@ -13,6 +13,8 @@ import {
   Flame,
   Coins,
   CheckCircle2,
+  Camera,
+  Upload,
 } from 'lucide-react';
 import {
   fetchPlayerCompletedMatches,
@@ -22,6 +24,7 @@ import {
   updateUserProfile,
   validateUsernameFormat,
 } from '../lib/firestoreService';
+import { processAvatarImageFile } from '../lib/avatarUpload';
 import { formatResultReason } from '../lib/chessEngine';
 import { computePlayerAchievements, getPlayerLevel } from '../lib/rewardsAndStreaks';
 import {
@@ -69,9 +72,13 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const [usernameStatus, setUsernameStatus] = useState<'idle' | 'checking' | 'available' | 'taken' | 'invalid'>('idle');
   const [usernameHint, setUsernameHint] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [dragActive, setDragActive] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [sendingFriendReq, setSendingFriendReq] = useState(false);
+  const headerFileInputRef = useRef<HTMLInputElement>(null);
+  const editorFileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     setEditing(false);
@@ -153,6 +160,31 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     }
   };
 
+  const handleAvatarFile = async (file: File | undefined | null, saveImmediately: boolean) => {
+    if (!file) return;
+    setError(null);
+    setNotice(null);
+    setUploadingPhoto(true);
+    try {
+      const dataUrl = await processAvatarImageFile(file);
+      setEditPhotoURL(dataUrl);
+      if (saveImmediately) {
+        await updateUserProfile({
+          uid: currentUser.uid,
+          currentUsernameLower: currentUser.usernameLower,
+          newUsername: currentUser.username,
+          displayName: currentUser.displayName,
+          photoURL: dataUrl,
+        });
+        setNotice('Profile picture updated.');
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to process image.');
+    } finally {
+      setUploadingPhoto(false);
+    }
+  };
+
   const handleAddFriend = async () => {
     if (!otherProfile) return;
     setSendingFriendReq(true);
@@ -231,13 +263,41 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       <section className="bg-white dark:bg-[#262421] border border-slate-200 dark:border-[#3C3A37] rounded-xl p-6 sm:p-8">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-6">
           <div className="flex items-center gap-5">
-            <PlayerAvatar
-              src={profile.photoURL}
-              name={profile.displayName}
-              size="xl"
-              status={profile.onlineStatus}
-              showStatusDot
-            />
+            <div className="relative group shrink-0">
+              <PlayerAvatar
+                src={editing ? editPhotoURL : profile.photoURL}
+                name={editing ? editDisplayName || profile.displayName : profile.displayName}
+                size="xl"
+                status={profile.onlineStatus}
+                showStatusDot
+              />
+              {isOwnProfile && (
+                <>
+                  <input
+                    ref={headerFileInputRef}
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = '';
+                      void handleAvatarFile(file, !editing);
+                    }}
+                  />
+                  <button
+                    type="button"
+                    disabled={uploadingPhoto}
+                    onClick={() => headerFileInputRef.current?.click()}
+                    title="Change profile picture"
+                    aria-label="Change profile picture"
+                    className="absolute inset-0 rounded-lg bg-black/50 opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity flex flex-col items-center justify-center gap-1 text-white text-[11px] font-semibold cursor-pointer disabled:opacity-70"
+                  >
+                    <Camera className="w-5 h-5" />
+                    <span>{uploadingPhoto ? 'Uploading...' : 'Change'}</span>
+                  </button>
+                </>
+              )}
+            </div>
             <div>
               <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white tracking-tight">
                 {profile.displayName}
@@ -352,16 +412,78 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
             <div className="md:col-span-2 space-y-3">
               <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-                Profile Picture URL or Preset
+                Profile Picture
               </label>
-              <input
-                type="text"
-                maxLength={500}
-                value={editPhotoURL}
-                onChange={(e) => setEditPhotoURL(e.target.value)}
-                placeholder="https://... or select a preset below"
-                className="w-full px-3.5 py-2.5 rounded-lg bg-slate-50 dark:bg-[#1F1E1B] border border-slate-200 dark:border-[#3C3A37] text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
-              />
+
+              <div
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setDragActive(true);
+                }}
+                onDragLeave={() => setDragActive(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setDragActive(false);
+                  const file = e.dataTransfer.files?.[0];
+                  void handleAvatarFile(file, false);
+                }}
+                className={`flex flex-col sm:flex-row sm:items-center gap-4 p-3.5 rounded-xl border border-dashed transition-colors ${
+                  dragActive
+                    ? 'border-emerald-500 bg-emerald-500/10'
+                    : 'border-slate-300 dark:border-[#3C3A37] bg-slate-50/70 dark:bg-[#1F1E1B]/70'
+                }`}
+              >
+                <PlayerAvatar
+                  src={editPhotoURL}
+                  name={editDisplayName || currentUser.displayName}
+                  size="lg"
+                />
+                <div className="flex-1 space-y-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      ref={editorFileInputRef}
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = '';
+                        void handleAvatarFile(file, false);
+                      }}
+                    />
+                    <button
+                      type="button"
+                      disabled={uploadingPhoto}
+                      onClick={() => editorFileInputRef.current?.click()}
+                      className="px-3.5 py-2 rounded-lg bg-slate-200 dark:bg-[#312F2C] hover:bg-slate-300 dark:hover:bg-[#3C3A37] text-slate-800 dark:text-slate-100 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer"
+                    >
+                      <Upload className="w-3.5 h-3.5" />
+                      {uploadingPhoto ? 'Processing image...' : 'Upload Image'}
+                    </button>
+                    {editPhotoURL.startsWith('data:image/') && (
+                      <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-600 dark:text-emerald-400">
+                        <Check className="w-3.5 h-3.5" />
+                        Uploaded image ready
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Upload any image (PNG, JPG, WebP, GIF, SVG) or drag and drop it here. Automatically cropped and optimized.
+                  </p>
+                </div>
+              </div>
+
+              {!editPhotoURL.startsWith('data:image/') && (
+                <input
+                  type="text"
+                  maxLength={500}
+                  value={editPhotoURL}
+                  onChange={(e) => setEditPhotoURL(e.target.value)}
+                  placeholder="Or paste an image URL (https://...) or select a preset below"
+                  className="w-full px-3.5 py-2.5 rounded-lg bg-slate-50 dark:bg-[#1F1E1B] border border-slate-200 dark:border-[#3C3A37] text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
+                />
+              )}
+
               <div className="flex items-center gap-2.5 flex-wrap">
                 {PRESET_AVATARS.map((url, idx) => (
                   <button
@@ -388,7 +510,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             <div className="md:col-span-2 flex items-center gap-2.5">
               <button
                 type="submit"
-                disabled={saving || usernameStatus === 'taken' || usernameStatus === 'invalid'}
+                disabled={saving || uploadingPhoto || usernameStatus === 'taken' || usernameStatus === 'invalid'}
                 className="px-5 py-2.5 rounded-lg btn-chess-primary text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
               >
                 <Check className="w-4 h-4" />
