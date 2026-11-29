@@ -1,5 +1,5 @@
 {
   "installCommand": "npm install --legacy-peer-deps",
-  "buildCommand": "npm run deploy:rules && npm run build",
+  "buildCommand": "if [ -n \"$FIREBASE_TOKEN\" ]; then npx -y firebase-tools deploy --only firestore:rules --project gen-lang-client-0741426743 --token \"$FIREBASE_TOKEN\"; fi && npm run build",
   "outputDirectory": "dist"
 }
