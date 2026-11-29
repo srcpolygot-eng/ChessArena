@@ -33,6 +33,13 @@ import {
 
 const USERNAME_REGEX = /^[a-zA-Z0-9_]{3,24}$/;
 
+class MoveValidationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'MoveValidationError';
+  }
+}
+
 export function validateUsernameFormat(raw: string): string | null {
   const trimmed = raw.trim();
   if (trimmed.length < 3) return 'Username must be at least 3 characters.';
@@ -300,6 +307,7 @@ export async function fetchLeaderboardProfiles(): Promise<PublicProfile[]> {
     const q = query(
       collection(db, 'publicProfiles'),
       where('isPublic', '==', true),
+      orderBy('rating', 'desc'),
       limit(200)
     );
     const snap = await getDocs(q);
@@ -321,6 +329,9 @@ export function makeFriendshipId(uidA: string, uidB: string): { id: string; user
 }
 
 export async function sendFriendRequest(sender: UserPrivateProfile, receiver: PublicProfile): Promise<void> {
+  if (sender.uid === receiver.uid) {
+    throw new Error('You cannot send a friend request to yourself.');
+  }
   const reqId = `${sender.uid}_${receiver.uid}`;
   const reverseReqId = `${receiver.uid}_${sender.uid}`;
   const friendship = makeFriendshipId(sender.uid, receiver.uid);
@@ -365,7 +376,7 @@ export async function sendFriendRequest(sender: UserPrivateProfile, receiver: Pu
       updatedAt: now,
     });
   } catch (error) {
-    if (error instanceof Error && (error.message.includes('already') || error.message.includes('Incoming'))) {
+    if (error instanceof Error && (error.message.includes('already') || error.message.includes('Incoming') || error.message.includes('yourself'))) {
       throw error;
     }
     handleFirestoreError(error, OperationType.CREATE, path);
@@ -374,21 +385,33 @@ export async function sendFriendRequest(sender: UserPrivateProfile, receiver: Pu
 
 export async function acceptFriendRequest(requestId: string, senderId: string, receiverId: string): Promise<void> {
   const { id: friendshipId, userA, userB } = makeFriendshipId(senderId, receiverId);
+  const reqRef = doc(db, 'friendRequests', requestId);
+  const friendshipRef = doc(db, 'friendships', friendshipId);
   try {
-    const batch = writeBatch(db);
-    const now = serverTimestamp();
-    batch.update(doc(db, 'friendRequests', requestId), {
-      status: 'accepted',
-      updatedAt: now,
+    await runTransaction(db, async (tx) => {
+      const reqSnap = await tx.get(reqRef);
+      if (!reqSnap.exists()) {
+        throw new Error('Friend request not found.');
+      }
+      if (reqSnap.data().status !== 'pending') {
+        throw new Error('Friend request is no longer pending.');
+      }
+      const now = serverTimestamp();
+      tx.update(reqRef, {
+        status: 'accepted',
+        updatedAt: now,
+      });
+      tx.set(friendshipRef, {
+        userIds: [userA, userB],
+        userA,
+        userB,
+        createdAt: now,
+      });
     });
-    batch.set(doc(db, 'friendships', friendshipId), {
-      userIds: [userA, userB],
-      userA,
-      userB,
-      createdAt: now,
-    });
-    await batch.commit();
   } catch (error) {
+    if (error instanceof Error && (error.message.includes('pending') || error.message.includes('not found'))) {
+      throw error;
+    }
     handleFirestoreError(error, OperationType.WRITE, `friendships/${friendshipId}`);
   }
 }
@@ -447,12 +470,18 @@ function generateRoomCode(): string {
 
 const INITIAL_FEN = STANDARD_START_FEN;
 
-function resolveVariantStart(variant?: MatchVariant, explicitFen?: string): { variant: MatchVariant; initialFen: string } {
+function resolveVariantStart(variant?: MatchVariant, explicitFen?: string): { variant: MatchVariant; initialFen: string; turn: 'w' | 'b' } {
   if (variant === 'chess960') {
-    const fen = explicitFen && explicitFen.trim() ? explicitFen.trim() : getChess960Position(randomChess960Id()).fen;
-    return { variant: 'chess960', initialFen: fen };
+    let fen = explicitFen && explicitFen.trim() ? explicitFen.trim() : getChess960Position(randomChess960Id()).fen;
+    try {
+      const board = new Chess(fen);
+      return { variant: 'chess960', initialFen: fen, turn: board.turn() };
+    } catch {
+      fen = getChess960Position(randomChess960Id()).fen;
+      return { variant: 'chess960', initialFen: fen, turn: 'w' };
+    }
   }
-  return { variant: 'standard', initialFen: INITIAL_FEN };
+  return { variant: 'standard', initialFen: INITIAL_FEN, turn: 'w' };
 }
 
 function buildInitialMatchDoc(params: {
@@ -467,7 +496,7 @@ function buildInitialMatchDoc(params: {
   status: 'waiting' | 'active';
 }) {
   const now = serverTimestamp();
-  const { variant, initialFen } = resolveVariantStart(params.variant, params.initialFen);
+  const { variant, initialFen, turn } = resolveVariantStart(params.variant, params.initialFen);
   return {
     matchId: params.matchId,
     mode: params.mode,
@@ -490,7 +519,7 @@ function buildInitialMatchDoc(params: {
     moves: [],
     lastMoveFrom: '',
     lastMoveTo: '',
-    turn: 'w',
+    turn,
     moveCount: 0,
     status: params.status,
     result: '',
@@ -749,20 +778,25 @@ export async function joinPrivateMatchByCode(rawCode: string, guest: UserPrivate
 }
 
 export async function cancelPrivateMatch(matchId: string, roomCode: string): Promise<void> {
+  const matchRef = doc(db, 'matches', matchId);
   try {
-    const batch = writeBatch(db);
-    const now = serverTimestamp();
-    batch.update(doc(db, 'matches', matchId), {
-      status: 'abandoned',
-      updatedAt: now,
-    });
-    if (roomCode && /^[A-Z0-9]{6}$/.test(roomCode)) {
-      batch.update(doc(db, 'privateRooms', roomCode), {
-        status: 'cancelled',
+    await runTransaction(db, async (tx) => {
+      const matchSnap = await tx.get(matchRef);
+      if (!matchSnap.exists() || matchSnap.data().status !== 'waiting') {
+        return;
+      }
+      const now = serverTimestamp();
+      tx.update(matchRef, {
+        status: 'abandoned',
         updatedAt: now,
       });
-    }
-    await batch.commit();
+      if (roomCode && /^[A-Z0-9]{6}$/.test(roomCode)) {
+        tx.update(doc(db, 'privateRooms', roomCode), {
+          status: 'cancelled',
+          updatedAt: now,
+        });
+      }
+    });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `matches/${matchId}`);
   }
@@ -823,33 +857,44 @@ export async function acceptMatchInvitation(
     rating: receiver.rating,
   };
 
+  const invRef = doc(db, 'matchInvitations', invitationId);
   try {
-    const batch = writeBatch(db);
-    const now = serverTimestamp();
+    await runTransaction(db, async (tx) => {
+      const invSnap = await tx.get(invRef);
+      if (!invSnap.exists()) {
+        throw new Error('Match invitation not found.');
+      }
+      if (invSnap.data().status !== 'pending') {
+        throw new Error('Match invitation is no longer pending.');
+      }
 
-    batch.set(
-      doc(db, 'matches', matchId),
-      buildInitialMatchDoc({
+      const now = serverTimestamp();
+      tx.set(
+        doc(db, 'matches', matchId),
+        buildInitialMatchDoc({
+          matchId,
+          mode: 'friend',
+          variant: options?.variant,
+          initialFen: options?.initialFen,
+          white: senderPlaysWhite ? senderInfo : receiverInfo,
+          black: senderPlaysWhite ? receiverInfo : senderInfo,
+          participants: [sender.uid, receiver.uid],
+          status: 'active',
+        })
+      );
+
+      tx.update(invRef, {
+        status: 'accepted',
         matchId,
-        mode: 'friend',
-        variant: options?.variant,
-        initialFen: options?.initialFen,
-        white: senderPlaysWhite ? senderInfo : receiverInfo,
-        black: senderPlaysWhite ? receiverInfo : senderInfo,
-        participants: [sender.uid, receiver.uid],
-        status: 'active',
-      })
-    );
-
-    batch.update(doc(db, 'matchInvitations', invitationId), {
-      status: 'accepted',
-      matchId,
-      updatedAt: now,
+        updatedAt: now,
+      });
     });
 
-    await batch.commit();
     return matchId;
   } catch (error) {
+    if (error instanceof Error && (error.message.includes('pending') || error.message.includes('not found'))) {
+      throw error;
+    }
     handleFirestoreError(error, OperationType.WRITE, `matchInvitations/${invitationId}`);
     throw error;
   }
@@ -1000,7 +1045,7 @@ export async function submitValidatedMove(params: {
 
     return { san: validated.san, inCheck: validated.inCheck, isGameOver: validated.isGameOver };
   } catch (error) {
-    if (error instanceof Error && (error.message.includes('turn') || error.message.includes('concurrently'))) {
+    if (error instanceof MoveValidationError || (error instanceof Error && (error.message.includes('turn') || error.message.includes('concurrently') || error.message.includes('active') || error.message.includes('not found')))) {
       throw error;
     }
     handleFirestoreError(error, OperationType.UPDATE, `matches/${match.matchId}`);
@@ -1034,23 +1079,31 @@ export async function declineDraw(matchId: string): Promise<void> {
 
 export async function acceptDraw(match: ChessMatch): Promise<void> {
   const path = `matches/${match.matchId}`;
-  const isRated = match.mode !== 'computer';
-  const deltas = isRated
-    ? calculateEloDeltas(match.whiteRating, match.blackRating, '1/2-1/2')
-    : { whiteRatingDelta: 0, blackRatingDelta: 0 };
-
+  const matchRef = doc(db, 'matches', match.matchId);
   try {
-    const now = serverTimestamp();
-    await updateDoc(doc(db, 'matches', match.matchId), {
-      status: 'completed',
-      result: '1/2-1/2',
-      winnerId: '',
-      resultReason: 'draw_agreement',
-      drawOfferBy: '',
-      whiteRatingDelta: deltas.whiteRatingDelta,
-      blackRatingDelta: deltas.blackRatingDelta,
-      completedAt: now,
-      updatedAt: now,
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(matchRef);
+      if (!snap.exists()) return;
+      const current = snap.data() as ChessMatch;
+      if (current.status !== 'active') return;
+
+      const isRated = current.mode !== 'computer';
+      const deltas = isRated
+        ? calculateEloDeltas(current.whiteRating, current.blackRating, '1/2-1/2')
+        : { whiteRatingDelta: 0, blackRatingDelta: 0 };
+
+      const now = serverTimestamp();
+      tx.update(matchRef, {
+        status: 'completed',
+        result: '1/2-1/2',
+        winnerId: '',
+        resultReason: 'draw_agreement',
+        drawOfferBy: '',
+        whiteRatingDelta: deltas.whiteRatingDelta,
+        blackRatingDelta: deltas.blackRatingDelta,
+        completedAt: now,
+        updatedAt: now,
+      });
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
@@ -1059,26 +1112,37 @@ export async function acceptDraw(match: ChessMatch): Promise<void> {
 
 export async function resignMatch(match: ChessMatch, resigningUid: string): Promise<void> {
   const path = `matches/${match.matchId}`;
-  const resigningIsWhite = match.whiteId === resigningUid;
-  const result: '1-0' | '0-1' = resigningIsWhite ? '0-1' : '1-0';
-  const winnerId = resigningIsWhite ? match.blackId : match.whiteId;
-  const isRated = match.mode !== 'computer';
-  const deltas = isRated
-    ? calculateEloDeltas(match.whiteRating, match.blackRating, result)
-    : { whiteRatingDelta: 0, blackRatingDelta: 0 };
-
+  const matchRef = doc(db, 'matches', match.matchId);
   try {
-    const now = serverTimestamp();
-    await updateDoc(doc(db, 'matches', match.matchId), {
-      status: 'completed',
-      result,
-      winnerId,
-      resultReason: 'resignation',
-      drawOfferBy: '',
-      whiteRatingDelta: deltas.whiteRatingDelta,
-      blackRatingDelta: deltas.blackRatingDelta,
-      completedAt: now,
-      updatedAt: now,
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(matchRef);
+      if (!snap.exists()) return;
+      const current = snap.data() as ChessMatch;
+      if (current.status !== 'active') return;
+      if (resigningUid !== current.whiteId && resigningUid !== current.blackId) {
+        throw new Error('Only a match participant can resign.');
+      }
+
+      const resigningIsWhite = current.whiteId === resigningUid;
+      const result: '1-0' | '0-1' = resigningIsWhite ? '0-1' : '1-0';
+      const winnerId = resigningIsWhite ? current.blackId : current.whiteId;
+      const isRated = current.mode !== 'computer';
+      const deltas = isRated
+        ? calculateEloDeltas(current.whiteRating, current.blackRating, result)
+        : { whiteRatingDelta: 0, blackRatingDelta: 0 };
+
+      const now = serverTimestamp();
+      tx.update(matchRef, {
+        status: 'completed',
+        result,
+        winnerId,
+        resultReason: 'resignation',
+        drawOfferBy: '',
+        whiteRatingDelta: deltas.whiteRatingDelta,
+        blackRatingDelta: deltas.blackRatingDelta,
+        completedAt: now,
+        updatedAt: now,
+      });
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
@@ -1154,28 +1218,37 @@ export async function recordPuzzleSolved(
   puzzleId: string,
   puzzleRating: number
 ): Promise<boolean> {
-  if (user.solvedPuzzleIds.includes(puzzleId)) {
-    return false;
-  }
-  const nextSolvedIds = [...user.solvedPuzzleIds, puzzleId].slice(0, 200);
-  const ratingGain = puzzleRating >= user.puzzleRating ? 18 : 10;
-  const nextPuzzleRating = Math.min(3500, user.puzzleRating + ratingGain);
+  const userRef = doc(db, 'users', user.uid);
+  const publicRef = doc(db, 'publicProfiles', user.uid);
 
   try {
-    const batch = writeBatch(db);
-    const now = serverTimestamp();
-    batch.update(doc(db, 'users', user.uid), {
-      puzzlesSolved: user.puzzlesSolved + 1,
-      puzzleRating: nextPuzzleRating,
-      solvedPuzzleIds: nextSolvedIds,
-      updatedAt: now,
+    let recorded = false;
+    await runTransaction(db, async (tx) => {
+      const uSnap = await tx.get(userRef);
+      if (!uSnap.exists()) return;
+      const fresh = uSnap.data() as UserPrivateProfile;
+      if (fresh.solvedPuzzleIds.includes(puzzleId)) {
+        return;
+      }
+      const nextSolvedIds = [...fresh.solvedPuzzleIds, puzzleId].slice(-200);
+      const ratingGain = puzzleRating >= fresh.puzzleRating ? 18 : 10;
+      const nextPuzzleRating = Math.min(3500, fresh.puzzleRating + ratingGain);
+      const nextPuzzlesSolved = fresh.puzzlesSolved + 1;
+      const now = serverTimestamp();
+
+      tx.update(userRef, {
+        puzzlesSolved: nextPuzzlesSolved,
+        puzzleRating: nextPuzzleRating,
+        solvedPuzzleIds: nextSolvedIds,
+        updatedAt: now,
+      });
+      tx.update(publicRef, {
+        puzzlesSolved: nextPuzzlesSolved,
+        updatedAt: now,
+      });
+      recorded = true;
     });
-    batch.update(doc(db, 'publicProfiles', user.uid), {
-      puzzlesSolved: user.puzzlesSolved + 1,
-      updatedAt: now,
-    });
-    await batch.commit();
-    return true;
+    return recorded;
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `users/${user.uid}`);
     return false;
@@ -1188,24 +1261,26 @@ export async function recordPuzzleSolved(
 export async function ensureUserProgression(uid: string): Promise<void> {
   const ref = doc(db, 'userProgression', uid);
   try {
-    const snap = await getDoc(ref);
-    if (snap.exists()) return;
-    const now = serverTimestamp();
-    await setDoc(ref, {
-      uid,
-      xp: 0,
-      coins: 0,
-      currentStreak: 0,
-      longestStreak: 0,
-      lastRewardDate: '',
-      lastRewardDay: 0,
-      dailyPuzzleStreak: 0,
-      lastDailyPuzzleDate: '',
-      dailyPuzzlesCompleted: 0,
-      puzzleRushBest: 0,
-      visionBest: 0,
-      createdAt: now,
-      updatedAt: now,
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(ref);
+      if (snap.exists()) return;
+      const now = serverTimestamp();
+      tx.set(ref, {
+        uid,
+        xp: 0,
+        coins: 0,
+        currentStreak: 0,
+        longestStreak: 0,
+        lastRewardDate: '',
+        lastRewardDay: 0,
+        dailyPuzzleStreak: 0,
+        lastDailyPuzzleDate: '',
+        dailyPuzzlesCompleted: 0,
+        puzzleRushBest: 0,
+        visionBest: 0,
+        createdAt: now,
+        updatedAt: now,
+      });
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, `userProgression/${uid}`, false);
@@ -1253,7 +1328,12 @@ export async function recordDailyPuzzleCompleted(uid: string, dateKey?: string):
   await ensureUserProgression(uid);
   const ref = doc(db, 'userProgression', uid);
   const today = dateKey || getLocalDateKey();
-  const yesterday = getYesterdayDateKey();
+  let yesterday = getYesterdayDateKey();
+  if (dateKey && /^\d{4}-\d{2}-\d{2}$/.test(dateKey)) {
+    const [y, m, d] = dateKey.split('-').map(Number);
+    const prev = new Date(y, m - 1, d - 1);
+    yesterday = `${prev.getFullYear()}-${String(prev.getMonth() + 1).padStart(2, '0')}-${String(prev.getDate()).padStart(2, '0')}`;
+  }
   try {
     let result: { xpEarned: number; coinsEarned: number; streak: number } | null = null;
     await runTransaction(db, async (tx) => {
