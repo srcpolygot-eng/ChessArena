@@ -125,6 +125,7 @@ export async function createUserProfileAtomic(params: {
         wins: 0,
         losses: 0,
         draws: 0,
+        checkmates: 0,
         puzzlesSolved: 0,
         puzzleRating: 1000,
         solvedPuzzleIds: [],
@@ -146,6 +147,7 @@ export async function createUserProfileAtomic(params: {
         wins: 0,
         losses: 0,
         draws: 0,
+        checkmates: 0,
         puzzlesSolved: 0,
         onlineStatus: 'online',
         isPublic: true,
@@ -1117,6 +1119,8 @@ export async function applyMatchStatsForUser(match: ChessMatch, uid: string): Pr
       const isWin = m.winnerId === uid;
       const isDraw = m.result === '1/2-1/2';
       const isLoss = !isWin && !isDraw;
+      const isCheckmateWin = isWin && m.resultReason === 'checkmate';
+      const currentCheckmates = u.checkmates ?? 0;
 
       const nextStats = {
         rating: newRating,
@@ -1124,6 +1128,7 @@ export async function applyMatchStatsForUser(match: ChessMatch, uid: string): Pr
         wins: u.wins + (isWin ? 1 : 0),
         losses: u.losses + (isLoss ? 1 : 0),
         draws: u.draws + (isDraw ? 1 : 0),
+        checkmates: currentCheckmates + (isCheckmateWin ? 1 : 0),
         updatedAt: serverTimestamp(),
       };
 

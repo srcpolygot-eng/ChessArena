@@ -52,6 +52,32 @@
         "draws": {
           "type": "number"
         },
+        "checkmates": {
+          "type": "number"
+        },
+        "isBanned": {
+          "type": "boolean"
+        },
+        "banReason": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "bannedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "kickedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "kickReason": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "titleBadge": {
+          "type": "string",
+          "maxLength": 16
+        },
         "puzzlesSolved": {
           "type": "number"
         },
@@ -151,6 +177,32 @@
         },
         "draws": {
           "type": "number"
+        },
+        "checkmates": {
+          "type": "number"
+        },
+        "isBanned": {
+          "type": "boolean"
+        },
+        "banReason": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "bannedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "kickedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "kickReason": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "titleBadge": {
+          "type": "string",
+          "maxLength": 16
         },
         "puzzlesSolved": {
           "type": "number"
@@ -638,7 +690,8 @@
             "threefold_repetition",
             "fifty_move_rule",
             "insufficient_material",
-            "resignation"
+            "resignation",
+            "admin_kick"
           ]
         },
         "drawOfferBy": {
@@ -757,6 +810,50 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "AdminAuditLog": {
+      "title": "AdminAuditLog",
+      "description": "Immutable audit log entry for every executed admin command or moderation action.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "adminUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "adminEmail": { "type": "string", "maxLength": 254 },
+        "adminUsername": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "command": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "rawInput": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "targetUid": { "type": "string", "maxLength": 128 },
+        "targetUsername": { "type": "string", "maxLength": 40 },
+        "summary": { "type": "string", "maxLength": 500 },
+        "ok": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "adminUid",
+        "adminEmail",
+        "adminUsername",
+        "command",
+        "rawInput",
+        "summary",
+        "ok",
+        "createdAt"
+      ]
+    },
+    "GlobalAnnouncement": {
+      "title": "GlobalAnnouncement",
+      "description": "Global arena announcement banner stored in /systemConfig/announcement.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "message": { "type": "string", "maxLength": 500 },
+        "active": { "type": "boolean" },
+        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorUsername": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "message", "active", "authorUid", "authorUsername", "updatedAt"]
     }
   },
   "firestore": {
@@ -799,6 +896,14 @@
     "/matches/{matchId}": {
       "schema": { "$ref": "#/entities/ChessMatch" },
       "description": "Live and completed untimed chess matches."
+    },
+    "/adminLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AdminAuditLog" },
+      "description": "Immutable admin audit log entries."
+    },
+    "/systemConfig/{docId}": {
+      "schema": { "$ref": "#/entities/GlobalAnnouncement" },
+      "description": "System configuration documents such as global announcements."
     }
   }
 }

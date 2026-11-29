@@ -8,8 +8,9 @@ import {
   query,
   where,
 } from 'firebase/firestore';
-import { Loader2, Crown } from 'lucide-react';
+import { Loader2, Crown, Ban, LogOut, Megaphone, Terminal, X } from 'lucide-react';
 import { auth, db, handleFirestoreError, OperationType } from './lib/firebase';
+import { isAdminAccount } from './lib/admin';
 import {
   acceptMatchInvitation,
   applyMatchStatsForUser,
@@ -30,6 +31,7 @@ import {
   type ChessMatch,
   type FriendRequest,
   type Friendship,
+  type GlobalAnnouncement,
   type LocalPlayPreferences,
   type MatchInvitation,
   type NavSection,
@@ -52,6 +54,8 @@ import { LeaderboardView } from './components/LeaderboardView';
 import { MatchHistoryView } from './components/MatchHistoryView';
 import { ProfileView } from './components/ProfileView';
 import { SettingsView } from './components/SettingsView';
+import { AdminCommandBox } from './components/AdminCommandBox';
+import { AdminPanelView } from './components/AdminPanelView';
 import { ChessAudioProvider } from './contexts/ChessAudioContext';
 import { playChessSound } from './lib/sound';
 
@@ -91,12 +95,19 @@ function ChessArenaApp() {
   const [incomingInvites, setIncomingInvites] = useState<MatchInvitation[]>([]);
   const [outgoingInvites, setOutgoingInvites] = useState<MatchInvitation[]>([]);
   const [leaderboardPreview, setLeaderboardPreview] = useState<PublicProfile[]>([]);
+  const [announcement, setAnnouncement] = useState<GlobalAnnouncement | null>(null);
+  const [dismissedAnnouncementKey, setDismissedAnnouncementKey] = useState<string | null>(null);
+  const [isCommandBoxOpen, setIsCommandBoxOpen] = useState(false);
 
   const [emailVerifyVersion, setEmailVerifyVersion] = useState(0);
 
   const handledJoinCodeRef = useRef<boolean>(false);
   const acceptedInviteIdsRef = useRef<Set<string>>(new Set());
   const toastTimerRef = useRef<number | null>(null);
+  const sessionStartMsRef = useRef<number>(Date.now());
+  const kickHandledRef = useRef<boolean>(false);
+
+  const isAdmin = isAdminAccount(firebaseUser, userProfile);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -181,6 +192,77 @@ function ChessArenaApp() {
 
     return () => unsub();
   }, [firebaseUser, firebaseUser?.emailVerified, emailVerifyVersion]);
+
+  // Reset session start timestamp when user signs in/changes
+  useEffect(() => {
+    sessionStartMsRef.current = Date.now();
+    kickHandledRef.current = false;
+  }, [firebaseUser?.uid]);
+
+  // Guard 'admin' nav & command palette for non-admins
+  useEffect(() => {
+    if (!isAdmin) {
+      if (activeNav === 'admin') {
+        setActiveNav('home');
+      }
+      if (isCommandBoxOpen) {
+        setIsCommandBoxOpen(false);
+      }
+    }
+  }, [isAdmin, activeNav, isCommandBoxOpen]);
+
+  // Global Cmd+K / Ctrl+K shortcut for AdminCommandBox modal (admin only)
+  useEffect(() => {
+    if (!isAdmin) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setIsCommandBoxOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isAdmin]);
+
+  // Real-time Kick enforcement
+  useEffect(() => {
+    if (!userProfile?.kickedAt || kickHandledRef.current) return;
+    const kickedMs = userProfile.kickedAt.toMillis();
+    if (kickedMs > sessionStartMsRef.current) {
+      kickHandledRef.current = true;
+      setActiveMatchId(null);
+      setPassAndPlayOptions(null);
+      try {
+        sessionStorage.removeItem('chess_arena_active_match');
+      } catch {
+        // ignore
+      }
+      showToast(userProfile.kickReason || 'You were kicked by an admin.');
+      void signOut(auth);
+    }
+  }, [userProfile?.kickedAt, userProfile?.kickReason, showToast]);
+
+  // Global Announcement banner subscription
+  useEffect(() => {
+    if (!userProfile) {
+      setAnnouncement(null);
+      return;
+    }
+    const unsub = onSnapshot(
+      doc(db, 'systemConfig', 'announcement'),
+      (snap) => {
+        if (snap.exists()) {
+          setAnnouncement(snap.data() as GlobalAnnouncement);
+        } else {
+          setAnnouncement(null);
+        }
+      },
+      () => {
+        // Non-fatal if systemConfig/announcement is not yet created
+      }
+    );
+    return () => unsub();
+  }, [userProfile?.uid]);
 
   // 3. Presence management (online / in_game / offline)
   useEffect(() => {
@@ -500,11 +582,12 @@ function ChessArenaApp() {
   const handleSelectNav = (nav: NavSection) => {
     setActiveMatchId(null);
     setPassAndPlayOptions(null);
-    if (nav === 'puzzles') {
+    const resolvedNav = nav === 'admin' && !isAdmin ? 'home' : nav;
+    if (resolvedNav === 'puzzles') {
       setPuzzleInitialMode('library');
     }
-    setActiveNav(nav);
-    if (nav === 'profile' && userProfile) {
+    setActiveNav(resolvedNav);
+    if (resolvedNav === 'profile' && userProfile) {
       setViewingProfileUid(userProfile.uid);
     }
   };
@@ -620,7 +703,48 @@ function ChessArenaApp() {
     );
   }
 
+  // Real-time Ban enforcement
+  if (userProfile.isBanned === true) {
+    return (
+      <div className="min-h-screen bg-[#EDECE9] dark:bg-[#302E2B] flex items-center justify-center p-4">
+        <div className="cc-card rounded-2xl max-w-md w-full p-8 text-center space-y-4 shadow-2xl">
+          <div className="w-14 h-14 rounded-full bg-red-500/15 border border-red-500/40 flex items-center justify-center text-red-500 mx-auto">
+            <Ban className="w-7 h-7" />
+          </div>
+          <div className="space-y-1.5">
+            <h1 className="font-display text-2xl font-extrabold text-slate-900 dark:text-white">
+              Account Suspended
+            </h1>
+            <p className="text-xs font-mono text-stone-500 dark:text-[#9E9C98]">
+              @{userProfile.username}
+            </p>
+          </div>
+          <div className="cc-well rounded-xl p-4 text-xs text-stone-700 dark:text-[#C3C2C0]">
+            <span className="font-bold text-red-400 block mb-1 uppercase font-mono text-[10px]">
+              Reason
+            </span>
+            {userProfile.banReason || 'Your account has been suspended by an administrator.'}
+          </div>
+          <button
+            type="button"
+            onClick={() => void handleLogout()}
+            className="w-full py-2.5 px-4 rounded-lg btn-chess-secondary text-xs flex items-center justify-center gap-2 cursor-pointer"
+          >
+            <LogOut className="w-4 h-4" />
+            <span>Sign Out</span>
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   const firstActiveMatchId = activeMatches[0]?.matchId || null;
+  const announcementKey =
+    announcement?.active && announcement.message
+      ? `${announcement.updatedAt?.toMillis() ?? ''}:${announcement.message}`
+      : null;
+  const showAnnouncement =
+    Boolean(announcementKey) && announcementKey !== dismissedAnnouncementKey;
 
   return (
     <ChessAudioProvider enabled={effectiveSettings.soundEnabled}>
@@ -634,8 +758,34 @@ function ChessArenaApp() {
         onResumeActiveMatch={() => firstActiveMatchId && setActiveMatchId(firstActiveMatchId)}
         pendingFriendRequestsCount={incomingFriendReqs.length}
         pendingInvitesCount={incomingInvites.length}
+        isAdmin={isAdmin}
         onLogout={() => void handleLogout()}
       />
+
+      {/* Global Live Announcement Banner */}
+      {showAnnouncement && announcement && (
+        <div className="lg:pl-56">
+          <div className="bg-[#81B64C]/18 border-b border-[#81B64C]/40 px-4 py-2.5 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0 max-w-[1360px] mx-auto w-full">
+              <Megaphone className="w-4 h-4 text-[#81B64C] shrink-0" />
+              <p className="text-xs font-semibold text-slate-900 dark:text-[#EEEDEB] truncate">
+                <span className="font-mono text-[10px] uppercase font-bold text-[#81B64C] mr-2">
+                  LIVE
+                </span>
+                {announcement.message}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setDismissedAnnouncementKey(announcementKey)}
+              aria-label="Dismiss announcement"
+              className="p-1 rounded hover:bg-black/10 dark:hover:bg-white/10 text-stone-600 dark:text-[#C3C2C0] cursor-pointer shrink-0"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Main Content Workspace */}
       <main className="lg:pl-56 pb-20 lg:pb-0 min-h-screen">
@@ -795,10 +945,49 @@ function ChessArenaApp() {
                   onLogout={() => void handleLogout()}
                 />
               )}
+
+              {activeNav === 'admin' && isAdmin && (
+                <AdminPanelView
+                  firebaseUser={firebaseUser}
+                  userProfile={userProfile}
+                  progression={progression}
+                  onViewProfile={handleViewProfile}
+                  onOpenCommandPalette={() => setIsCommandBoxOpen(true)}
+                  onToast={showToast}
+                />
+              )}
             </>
           )}
         </div>
       </main>
+
+      {/* Subtle Floating Admin Terminal Button + Cmd/Ctrl+K Modal */}
+      {isAdmin && (
+        <>
+          <button
+            type="button"
+            onClick={() => setIsCommandBoxOpen((v) => !v)}
+            title="Open Admin Command Box (Cmd/Ctrl+K)"
+            aria-label="Open Admin Command Box"
+            className="fixed bottom-20 lg:bottom-5 right-5 z-40 flex items-center gap-2 px-3 py-2 rounded-xl bg-[#1F1E1B] border border-[#3C3A37] hover:border-[#81B64C] text-[#EEEDEB] shadow-xl font-mono text-xs transition-colors cursor-pointer"
+          >
+            <Terminal className="w-4 h-4 text-[#81B64C]" />
+            <span className="hidden sm:inline">Console</span>
+            <kbd className="px-1.5 py-0.5 rounded bg-[#2B2926] text-[10px] text-[#9E9C98]">⌘K</kbd>
+          </button>
+
+          <AdminCommandBox
+            mode="modal"
+            isOpen={isCommandBoxOpen}
+            onClose={() => setIsCommandBoxOpen(false)}
+            adminUser={{
+              uid: userProfile.uid,
+              email: firebaseUser.email || userProfile.email,
+              username: userProfile.username || 'alex',
+            }}
+          />
+        </>
+      )}
     </div>
     </ChessAudioProvider>
   );

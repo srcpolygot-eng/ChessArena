@@ -15,7 +15,8 @@ export type ResultReason =
   | 'threefold_repetition'
   | 'fifty_move_rule'
   | 'insufficient_material'
-  | 'resignation';
+  | 'resignation'
+  | 'admin_kick';
 
 export type NavSection =
   | 'home'
@@ -26,7 +27,8 @@ export type NavSection =
   | 'leaderboard'
   | 'history'
   | 'profile'
-  | 'settings';
+  | 'settings'
+  | 'admin';
 
 export interface UserSettings {
   theme: 'dark' | 'light';
@@ -60,11 +62,18 @@ export interface UserPrivateProfile {
   wins: number;
   losses: number;
   draws: number;
+  checkmates?: number;
   puzzlesSolved: number;
   puzzleRating: number;
   solvedPuzzleIds: string[];
   settings: UserSettings;
   onlineStatus: OnlineStatus;
+  isBanned?: boolean;
+  banReason?: string;
+  bannedAt?: Timestamp | null;
+  kickedAt?: Timestamp | null;
+  kickReason?: string;
+  titleBadge?: string;
   lastSeen: Timestamp | null;
   createdAt: Timestamp | null;
   updatedAt: Timestamp | null;
@@ -98,12 +107,43 @@ export interface PublicProfile {
   wins: number;
   losses: number;
   draws: number;
+  checkmates?: number;
   puzzlesSolved: number;
   onlineStatus: OnlineStatus;
   isPublic: boolean;
+  isBanned?: boolean;
+  banReason?: string;
+  bannedAt?: Timestamp | null;
+  kickedAt?: Timestamp | null;
+  kickReason?: string;
+  titleBadge?: string;
   lastSeen: Timestamp | null;
   createdAt: Timestamp | null;
   updatedAt: Timestamp | null;
+}
+
+export interface AdminAuditLog {
+  id: string;
+  adminUid: string;
+  adminEmail: string;
+  adminUsername: string;
+  command: string;
+  rawInput: string;
+  targetUid?: string;
+  targetUsername?: string;
+  summary: string;
+  ok: boolean;
+  createdAt: Timestamp | null;
+}
+
+export interface GlobalAnnouncement {
+  id: string;
+  message: string;
+  active: boolean;
+  authorUid: string;
+  authorUsername: string;
+  updatedAt: Timestamp | null;
+  createdAt?: Timestamp | null;
 }
 
 export interface FriendRequest {

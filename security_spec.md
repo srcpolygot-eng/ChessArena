@@ -23,3 +23,11 @@
 10. **Friend Request Forgery**: User A creates a `friendRequests` doc with `senderId: userB` -> DENIED (identity integrity).
 11. **Backdated Timestamp**: User A creates a match with `createdAt` set to a past client timestamp instead of `request.time` -> DENIED.
 12. **Resource Exhaustion / ID Poisoning**: User A submits a 2KB document ID or a 50KB `fen` string -> DENIED (`isValidId` and `.size()` limits).
+
+## 3. Admin Authorization & Moderation Invariants
+1. **Verified Token Admin Identity**: `isAdmin()` is evaluated strictly from `isVerified() && request.auth.token.email == 'src.polygot@gmail.com'`. No client-writable `isAdmin` field exists on `/users/{uid}` or `/publicProfiles/{uid}` (preserving `DD-02`).
+2. **Moderation Field Protection**: Non-admin users cannot set or modify `isBanned`, `banReason`, `bannedAt`, `kickedAt`, `kickReason`, or `titleBadge` on `/users/{uid}` or `/publicProfiles/{uid}`.
+3. **Ban Enforcement (`isNotBanned()`)**: Banned users are denied `create` and `update` operations on `/matches`, `/matchmakingQueue`, `/privateRooms`, `/friendRequests`, and `/matchInvitations`.
+4. **Immutable Audit Trail (`/adminLogs/{logId}`)**: Only `isAdmin()` may create or read `/adminLogs`; `update` and `delete` are denied.
+5. **Global Announcements (`/systemConfig/{docId}`)**: Readable by any signed-in user; writable only by `isAdmin()`.
+

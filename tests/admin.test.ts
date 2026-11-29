@@ -1,0 +1,375 @@
+import { after, describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import type { User } from 'firebase/auth';
+import { terminate } from 'firebase/firestore';
+
+import { ADMIN_EMAIL, ADMIN_IN_GAME_NAME, isAdminAccount } from '../src/lib/admin';
+import {
+  ADMIN_COMMANDS,
+  executeAdminCommand,
+  parseAdminCommandInput,
+  parseNumericAdjustment,
+  type AdminActor,
+} from '../src/lib/adminService';
+import { db } from '../src/lib/firebase';
+import { AdminCommandBox } from '../src/components/AdminCommandBox';
+import { AdminPanelView } from '../src/components/AdminPanelView';
+import { Sidebar } from '../src/components/Sidebar';
+import type { UserPrivateProfile } from '../src/types/chess';
+
+after(async () => {
+  await terminate(db);
+});
+
+function makeMockUser(overrides: Partial<User> = {}): User {
+  return {
+    uid: 'admin_uid_1',
+    email: ADMIN_EMAIL,
+    emailVerified: true,
+    isAnonymous: false,
+    providerData: [],
+    metadata: {},
+    refreshToken: '',
+    tenantId: null,
+    delete: async () => {},
+    getIdToken: async () => 'token',
+    getIdTokenResult: async () => ({} as never),
+    reload: async () => {},
+    toJSON: () => ({}),
+    displayName: 'Alex',
+    phoneNumber: null,
+    photoURL: null,
+    providerId: 'firebase',
+    ...overrides,
+  } as User;
+}
+
+function makeMockProfile(overrides: Partial<UserPrivateProfile> = {}): UserPrivateProfile {
+  return {
+    uid: 'admin_uid_1',
+    username: ADMIN_IN_GAME_NAME,
+    usernameLower: ADMIN_IN_GAME_NAME,
+    displayName: 'Alex',
+    email: ADMIN_EMAIL,
+    photoURL: '',
+    rating: 1500,
+    gamesPlayed: 10,
+    wins: 7,
+    losses: 2,
+    draws: 1,
+    checkmates: 4,
+    puzzlesSolved: 25,
+    puzzleRating: 1600,
+    solvedPuzzleIds: [],
+    settings: {
+      theme: 'dark',
+      soundEnabled: true,
+      boardTheme: 'walnut',
+      pieceStyle: 'neo',
+      animationsEnabled: true,
+    },
+    onlineStatus: 'online',
+    lastSeen: null,
+    createdAt: null,
+    updatedAt: null,
+    ...overrides,
+  };
+}
+
+const ADMIN_ACTOR: AdminActor = {
+  uid: 'admin_uid_1',
+  email: ADMIN_EMAIL,
+  username: ADMIN_IN_GAME_NAME,
+};
+
+describe('Admin Authorization (isAdminAccount)', () => {
+  it('returns true for verified src.polygot@gmail.com', () => {
+    const user = makeMockUser();
+    const profile = makeMockProfile();
+    assert.equal(isAdminAccount(user, profile), true);
+  });
+
+  it('returns true for case-insensitive and whitespace-padded email', () => {
+    const user = makeMockUser({ email: '  SRC.POLYGOT@GMAIL.COM  ', emailVerified: true });
+    const profile = makeMockProfile({ email: 'Src.Polygot@Gmail.com' });
+    assert.equal(isAdminAccount(user, profile), true);
+  });
+
+  it('returns false when emailVerified is false', () => {
+    const user = makeMockUser({ emailVerified: false });
+    const profile = makeMockProfile();
+    assert.equal(isAdminAccount(user, profile), false);
+  });
+
+  it('returns false for null user', () => {
+    assert.equal(isAdminAccount(null, makeMockProfile()), false);
+  });
+
+  it('returns false for non-admin user even if in-game username is alex', () => {
+    const user = makeMockUser({ email: 'someone.else@gmail.com', emailVerified: true });
+    const profile = makeMockProfile({ username: 'alex', usernameLower: 'alex', email: 'someone.else@gmail.com' });
+    assert.equal(isAdminAccount(user, profile), false);
+  });
+
+  it('returns false when userProfile.email mismatches ADMIN_EMAIL', () => {
+    const user = makeMockUser({ email: ADMIN_EMAIL, emailVerified: true });
+    const profile = makeMockProfile({ email: 'spoofed@example.com' });
+    assert.equal(isAdminAccount(user, profile), false);
+  });
+});
+
+describe('ADMIN_COMMANDS Registry', () => {
+  const REQUIRED_COMMANDS = [
+    'elo',
+    'checkmate',
+    'ban',
+    'unban',
+    'kick',
+    'wins',
+    'losses',
+    'draws',
+    'xp',
+    'coins',
+    'puzzles',
+    'puzzlerating',
+    'streak',
+    'title',
+    'resetstats',
+    'endmatch',
+    'clearqueue',
+    'announce',
+    'inspect',
+    'help',
+  ];
+
+  it('registers at least 20 admin commands', () => {
+    assert.ok(ADMIN_COMMANDS.length >= 20, `Expected >= 20 commands, got ${ADMIN_COMMANDS.length}`);
+  });
+
+  it('contains all 20 required commands with valid metadata', () => {
+    const names = new Set(ADMIN_COMMANDS.map((c) => c.name));
+    for (const cmd of REQUIRED_COMMANDS) {
+      assert.ok(names.has(cmd), `Missing required command: ${cmd}`);
+    }
+    for (const def of ADMIN_COMMANDS) {
+      assert.ok(def.name.length > 0);
+      assert.ok(def.syntax.startsWith('/'));
+      assert.ok(def.description.length > 0);
+      assert.ok(def.examples.length > 0);
+    }
+  });
+});
+
+describe('Command & Numeric Parsing', () => {
+  it('parses /ELO and /checkmate case-insensitively', () => {
+    const elo = parseAdminCommandInput('/ELO self +100');
+    assert.deepEqual(elo, {
+      command: 'elo',
+      args: ['self', '+100'],
+      rawInput: '/ELO self +100',
+    });
+
+    const cm = parseAdminCommandInput('/checkmate alex 42');
+    assert.deepEqual(cm, {
+      command: 'checkmate',
+      args: ['alex', '42'],
+      rawInput: '/checkmate alex 42',
+    });
+  });
+
+  it('preserves multi-word reasons in /ban and /announce', () => {
+    const ban = parseAdminCommandInput('/ban cheater99 "Engine abuse" detected');
+    assert.ok(ban);
+    assert.equal(ban.command, 'ban');
+    assert.equal(ban.args[0], 'cheater99');
+    assert.equal(ban.args.slice(1).join(' '), '"Engine abuse" detected');
+
+    const announce = parseAdminCommandInput('/announce Tournament starts in 10 minutes!');
+    assert.ok(announce);
+    assert.equal(announce.command, 'announce');
+    assert.equal(announce.args.join(' '), 'Tournament starts in 10 minutes!');
+  });
+
+  it('returns null for empty or slash-only input', () => {
+    assert.equal(parseAdminCommandInput(''), null);
+    assert.equal(parseAdminCommandInput('   '), null);
+    assert.equal(parseAdminCommandInput('/'), null);
+    assert.equal(parseAdminCommandInput('  /   '), null);
+  });
+
+  it('adjusts numbers with +delta, -delta, absolute values, and clamps to [min, max]', () => {
+    assert.equal(parseNumericAdjustment('+100', 1200, 100, 3500), 1300);
+    assert.equal(parseNumericAdjustment('-25', 1200, 100, 3500), 1175);
+    assert.equal(parseNumericAdjustment('2400', 1200, 100, 3500), 2400);
+    assert.equal(parseNumericAdjustment('+5000', 1200, 100, 3500), 3500);
+    assert.equal(parseNumericAdjustment('-5000', 1200, 100, 3500), 100);
+    assert.equal(parseNumericAdjustment('0', 1200, 100, 3500), 100);
+  });
+
+  it('throws on invalid numeric adjustment tokens', () => {
+    assert.throws(() => parseNumericAdjustment('abc', 1200, 100, 3500));
+    assert.throws(() => parseNumericAdjustment('12.5', 1200, 100, 3500));
+    assert.throws(() => parseNumericAdjustment('', 1200, 100, 3500));
+  });
+});
+
+describe('executeAdminCommand', () => {
+  it('executes /help and returns all 20 commands', async () => {
+    const res = await executeAdminCommand('/help', ADMIN_ACTOR);
+    assert.equal(res.ok, true);
+    assert.equal(res.command, 'help');
+    assert.ok(res.message.includes('20'));
+    assert.ok(Array.isArray(res.details) && res.details.length >= 20);
+  });
+
+  it('executes /help elo for a specific command', async () => {
+    const res = await executeAdminCommand('/help elo', ADMIN_ACTOR);
+    assert.equal(res.ok, true);
+    assert.equal(res.command, 'help');
+    assert.ok(res.message.includes('/elo'));
+    assert.ok(res.details && res.details.length > 0);
+  });
+
+  it('returns ok: false for unknown command', async () => {
+    const res = await executeAdminCommand('/nonexistent_cmd arg1', ADMIN_ACTOR);
+    assert.equal(res.ok, false);
+    assert.equal(res.command, 'nonexistent_cmd');
+    assert.ok(res.message.includes('/help'));
+  });
+
+  it('returns ok: false for empty input', async () => {
+    const res = await executeAdminCommand('   ', ADMIN_ACTOR);
+    assert.equal(res.ok, false);
+    assert.equal(res.command, '');
+    assert.ok(res.message.includes('Empty command'));
+  });
+});
+
+describe('SSR Component Rendering (react-dom/server)', () => {
+  it('renders AdminCommandBox in embedded mode', () => {
+    const html = renderToStaticMarkup(
+      React.createElement(AdminCommandBox, {
+        mode: 'embedded',
+        adminUser: ADMIN_ACTOR,
+      })
+    );
+    assert.ok(html.includes('ADMIN CONSOLE'));
+    assert.ok(html.includes('20 cmds'));
+    assert.ok(html.includes('/ELO'));
+    assert.ok(html.includes('/checkmate'));
+    assert.ok(html.includes('/ban'));
+    assert.ok(html.includes('/kick'));
+  });
+
+  it('renders AdminCommandBox in modal mode when open and empty when closed', () => {
+    const openHtml = renderToStaticMarkup(
+      React.createElement(AdminCommandBox, {
+        mode: 'modal',
+        adminUser: ADMIN_ACTOR,
+        isOpen: true,
+        onClose: () => {},
+      })
+    );
+    assert.ok(openHtml.includes('ADMIN CONSOLE'));
+    assert.ok(openHtml.includes('role="dialog"'));
+
+    const closedHtml = renderToStaticMarkup(
+      React.createElement(AdminCommandBox, {
+        mode: 'modal',
+        adminUser: ADMIN_ACTOR,
+        isOpen: false,
+        onClose: () => {},
+      })
+    );
+    assert.equal(closedHtml, '');
+  });
+
+  it('renders AdminPanelView for authorized admin vs unauthorized user', () => {
+    const adminHtml = renderToStaticMarkup(
+      React.createElement(AdminPanelView, {
+        firebaseUser: makeMockUser(),
+        userProfile: makeMockProfile(),
+        progression: null,
+        onViewProfile: () => {},
+      })
+    );
+    assert.ok(adminHtml.includes('Admin Control Panel'));
+    assert.ok(adminHtml.includes('ADMIN CONSOLE'));
+
+    const unauthHtml = renderToStaticMarkup(
+      React.createElement(AdminPanelView, {
+        firebaseUser: makeMockUser({ email: 'regular@example.com' }),
+        userProfile: makeMockProfile({ email: 'regular@example.com', username: 'alex' }),
+        progression: null,
+        onViewProfile: () => {},
+      })
+    );
+    assert.ok(unauthHtml.includes('Admin Access Required'));
+    assert.ok(!unauthHtml.includes('Admin Control Panel'));
+  });
+
+  it('renders Admin Panel nav item in Sidebar only when isAdmin is true', () => {
+    const adminSidebar = renderToStaticMarkup(
+      React.createElement(Sidebar, {
+        user: makeMockProfile(),
+        activeNav: 'home',
+        onSelectNav: () => {},
+        activeMatchId: null,
+        onResumeActiveMatch: () => {},
+        pendingFriendRequestsCount: 0,
+        pendingInvitesCount: 0,
+        isAdmin: true,
+        onLogout: () => {},
+      })
+    );
+    assert.ok(adminSidebar.includes('nav-item-admin'));
+    assert.ok(adminSidebar.includes('Admin Panel'));
+
+    const userSidebar = renderToStaticMarkup(
+      React.createElement(Sidebar, {
+        user: makeMockProfile(),
+        activeNav: 'home',
+        onSelectNav: () => {},
+        activeMatchId: null,
+        onResumeActiveMatch: () => {},
+        pendingFriendRequestsCount: 0,
+        pendingInvitesCount: 0,
+        isAdmin: false,
+        onLogout: () => {},
+      })
+    );
+    assert.ok(!userSidebar.includes('nav-item-admin'));
+    assert.ok(!userSidebar.includes('Admin Panel'));
+  });
+});
+
+describe('firestore.rules Static Security Verification', () => {
+  const rulesPath = path.resolve(process.cwd(), 'firestore.rules');
+  const rules = fs.readFileSync(rulesPath, 'utf8');
+
+  it('defines isAdmin() checking src.polygot@gmail.com and isVerified()', () => {
+    assert.match(
+      rules,
+      /function\s+isAdmin\(\)\s*\{[\s\S]*?isVerified\(\)[\s\S]*?src\.polygot@gmail\.com/
+    );
+  });
+
+  it('defines isNotBanned() helper', () => {
+    assert.match(rules, /function\s+isNotBanned\(\)\s*\{/);
+  });
+
+  it('preserves DD-02: no isAdmin field in any hasOnly(...) allowlist', () => {
+    const hasOnlyMatches = rules.match(/hasOnly\(\[[\s\S]*?\]\)/g) ?? [];
+    assert.ok(hasOnlyMatches.length > 0, 'Expected hasOnly(...) lists in firestore.rules');
+    for (const block of hasOnlyMatches) {
+      assert.ok(
+        !block.includes("'isAdmin'") && !block.includes('"isAdmin"'),
+        `DD-02 violation: found isAdmin in ${block}`
+      );
+    }
+  });
+});

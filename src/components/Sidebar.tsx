@@ -12,6 +12,7 @@ import {
   LogOut,
   Play,
   GraduationCap,
+  ShieldAlert,
 } from 'lucide-react';
 import type { NavSection, UserPrivateProfile, UserProgression } from '../types/chess';
 import { PlayerAvatar } from './PlayerAvatar';
@@ -25,6 +26,7 @@ interface SidebarProps {
   onResumeActiveMatch: () => void;
   pendingFriendRequestsCount: number;
   pendingInvitesCount: number;
+  isAdmin?: boolean;
   onLogout: () => void;
 }
 
@@ -54,8 +56,21 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onResumeActiveMatch,
   pendingFriendRequestsCount,
   pendingInvitesCount,
+  isAdmin = false,
   onLogout,
 }) => {
+  const navItems = isAdmin
+    ? [
+        ...NAV_ITEMS,
+        {
+          id: 'admin' as NavSection,
+          label: 'Admin Panel',
+          icon: ShieldAlert,
+          iconColor: 'text-amber-400',
+        },
+      ]
+    : NAV_ITEMS;
+
   return (
     <>
       {/* Desktop Chess.com-Inspired Left Navigation Rail */}
@@ -109,7 +124,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
         {/* Navigation Links */}
         <nav className="flex-1 px-2.5 py-3 space-y-0.5 overflow-y-auto" aria-label="Main navigation">
-          {NAV_ITEMS.map((item) => {
+          {navItems.map((item) => {
             const Icon = item.icon;
             const isActive = activeNav === item.id;
             const count =
@@ -138,10 +153,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <Icon className={`w-[18px] h-[18px] shrink-0 ${item.iconColor}`} />
                   <span>{item.label}</span>
                 </span>
-                {count > 0 && (
-                  <span className="px-1.5 py-0.5 rounded bg-[#B33430] text-white font-mono text-[10px] font-bold tabular-nums">
-                    {count}
+                {item.id === 'admin' ? (
+                  <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-400 border border-amber-500/30 font-mono text-[9px] font-extrabold tracking-wider">
+                    ADMIN
                   </span>
+                ) : (
+                  count > 0 && (
+                    <span className="px-1.5 py-0.5 rounded bg-[#B33430] text-white font-mono text-[10px] font-bold tabular-nums">
+                      {count}
+                    </span>
+                  )
                 )}
               </button>
             );
@@ -193,9 +214,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
         className="lg:hidden fixed bottom-0 inset-x-0 h-15 bg-white dark:bg-[#262421] border-t border-[#DFDDD8] dark:border-[#3C3A37] z-40 px-1 flex items-center justify-around"
         aria-label="Mobile navigation"
       >
-        {NAV_ITEMS.filter((i) =>
-          ['home', 'play', 'puzzles', 'coach', 'friends', 'profile', 'settings'].includes(i.id)
-        ).map((item) => {
+        {navItems
+          .filter((i) =>
+            isAdmin
+              ? ['home', 'play', 'puzzles', 'coach', 'friends', 'profile', 'settings', 'admin'].includes(i.id)
+              : ['home', 'play', 'puzzles', 'coach', 'friends', 'profile', 'settings'].includes(i.id)
+          )
+          .map((item) => {
           const Icon = item.icon;
           const isActive = activeNav === item.id;
           const count =
@@ -209,13 +234,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
               key={item.id}
               type="button"
               onClick={() => onSelectNav(item.id)}
-              className={`relative flex flex-col items-center justify-center min-w-[44px] min-h-[44px] px-1.5 rounded-lg transition-colors cursor-pointer ${
+              className={`relative flex flex-col items-center justify-center min-w-[40px] min-h-[44px] px-1 rounded-lg transition-colors cursor-pointer ${
                 isActive ? 'text-[#81B64C]' : 'text-stone-500 dark:text-[#9E9C98]'
               }`}
             >
               <Icon className="w-5 h-5" />
               <span className="text-[10px] font-semibold mt-0.5 leading-none">
-                {item.id === 'coach' ? 'Coach' : item.id === 'friends' ? 'Friends' : item.label}
+                {item.id === 'coach'
+                  ? 'Coach'
+                  : item.id === 'friends'
+                  ? 'Friends'
+                  : item.id === 'admin'
+                  ? 'Admin'
+                  : item.label}
               </span>
               {count > 0 && (
                 <span className="absolute top-1 right-1 font-mono text-[10px] font-bold text-amber-500">
