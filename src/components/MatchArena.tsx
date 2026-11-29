@@ -17,6 +17,7 @@ import {
   Volume2,
   VolumeX,
   AlertCircle,
+  AlertTriangle,
   Trophy,
   ChevronLeft,
   ChevronRight,
@@ -146,6 +147,8 @@ export const MatchArena: React.FC<MatchArenaProps> = ({
   const [submittingMove, setSubmittingMove] = useState(false);
   const [flipped, setFlipped] = useState(false);
   const [confirmResign, setConfirmResign] = useState(false);
+  const [submittingResign, setSubmittingResign] = useState(false);
+  const [confirmExitActive, setConfirmExitActive] = useState(false);
   const [copiedPgn, setCopiedPgn] = useState(false);
   const [copiedFen, setCopiedFen] = useState(false);
   const [copiedInvite, setCopiedInvite] = useState(false);
@@ -714,12 +717,24 @@ export const MatchArena: React.FC<MatchArenaProps> = ({
   };
 
   const handleResign = async () => {
-    if (!match) return;
-    setConfirmResign(false);
+    if (!match || submittingResign) return;
+    setSubmittingResign(true);
     try {
       await resignMatch(match, user.uid);
+      setConfirmResign(false);
+      setConfirmExitActive(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to resign match.');
+    } finally {
+      setSubmittingResign(false);
+    }
+  };
+
+  const handleExitRequest = () => {
+    if (match && match.status === 'active' && userColor) {
+      setConfirmExitActive(true);
+    } else {
+      onExitMatch();
     }
   };
 
@@ -881,14 +896,27 @@ export const MatchArena: React.FC<MatchArenaProps> = ({
     <div className="max-w-7xl mx-auto pb-8 space-y-3.5">
       {/* Top Match Utility Strip */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <button
-          type="button"
-          onClick={onExitMatch}
-          className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-bold text-stone-600 dark:text-[#C3C2C0] hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          Exit Match
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={handleExitRequest}
+            className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-bold text-stone-600 dark:text-[#C3C2C0] hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            Exit Match
+          </button>
+          {match.status === 'active' && userColor && (
+            <button
+              type="button"
+              onClick={() => setConfirmResign(true)}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-bold text-red-600 dark:text-red-400 hover:bg-red-500/10 border border-red-500/30 transition-colors cursor-pointer"
+              title="Resign this match"
+            >
+              <Flag className="w-3.5 h-3.5" />
+              Resign
+            </button>
+          )}
+        </div>
 
         <div className="flex flex-wrap items-center gap-2.5 text-xs text-stone-500 dark:text-[#9E9C98]">
           <span className="capitalize font-bold text-slate-800 dark:text-[#E7E6E4]">
@@ -1109,7 +1137,15 @@ export const MatchArena: React.FC<MatchArenaProps> = ({
               {match.status === 'completed' && showEndModal && (
                 <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/55 backdrop-blur-[2px] p-4 rounded-[4px]">
                   <div className="w-full max-w-xs sm:max-w-sm bg-white dark:bg-[#262421] border border-[#DFDDD8] dark:border-[#3C3A37] rounded-xl shadow-2xl overflow-hidden text-center">
-                    <div className="bg-[#81B64C] px-5 py-4 text-white relative">
+                    <div
+                      className={`${
+                        match.winnerId === user.uid
+                          ? 'bg-[#81B64C]'
+                          : match.result === '1/2-1/2'
+                          ? 'bg-[#5C5955]'
+                          : 'bg-[#B33430]'
+                      } px-5 py-4 text-white relative transition-colors`}
+                    >
                       <button
                         type="button"
                         onClick={() => setShowEndModal(false)}
@@ -1118,15 +1154,27 @@ export const MatchArena: React.FC<MatchArenaProps> = ({
                       >
                         <X className="w-4 h-4" />
                       </button>
-                      <Trophy className="w-7 h-7 mx-auto mb-1" />
+                      {match.resultReason === 'resignation' && match.winnerId !== user.uid ? (
+                        <Flag className="w-7 h-7 mx-auto mb-1 text-white/95" />
+                      ) : match.result === '1/2-1/2' ? (
+                        <Handshake className="w-7 h-7 mx-auto mb-1 text-white/95" />
+                      ) : match.winnerId === user.uid ? (
+                        <Trophy className="w-7 h-7 mx-auto mb-1" />
+                      ) : (
+                        <Flag className="w-7 h-7 mx-auto mb-1 text-white/90" />
+                      )}
                       <h3 className="font-display text-xl font-extrabold">
                         {match.result === '1/2-1/2'
                           ? 'Game Drawn'
                           : match.winnerId === user.uid
-                          ? 'You Won!'
+                          ? match.resultReason === 'resignation'
+                            ? 'Opponent Resigned — You Won!'
+                            : 'You Won!'
+                          : match.resultReason === 'resignation'
+                          ? 'You Resigned — Defeat'
                           : match.result === '1-0'
-                          ? `${match.whiteUsername} Won`
-                          : `${match.blackUsername} Won`}
+                          ? `${match.whiteDisplayName || match.whiteUsername} Won`
+                          : `${match.blackDisplayName || match.blackUsername} Won`}
                       </h3>
                       <p className="text-xs text-white/90 font-medium mt-0.5">
                         by {formatResultReason(match.resultReason)}
@@ -1616,6 +1664,95 @@ export const MatchArena: React.FC<MatchArenaProps> = ({
           )}
         </aside>
       </div>
+
+      {/* Global Resignation Confirmation Modal */}
+      {confirmResign && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 animate-in fade-in duration-150">
+          <div className="w-full max-w-sm bg-white dark:bg-[#262421] border border-[#DFDDD8] dark:border-[#3C3A37] rounded-xl shadow-2xl p-5 text-center space-y-4">
+            <div className="w-12 h-12 mx-auto rounded-full bg-red-500/15 text-red-600 dark:text-red-400 flex items-center justify-center">
+              <Flag className="w-6 h-6" />
+            </div>
+            <div>
+              <h3 className="font-display text-base font-bold text-slate-900 dark:text-white">
+                Resign this game?
+              </h3>
+              <p className="text-xs text-stone-600 dark:text-[#9E9C98] mt-1.5 leading-relaxed">
+                Resigning immediately ends the match and awards victory to your opponent.
+              </p>
+            </div>
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                disabled={submittingResign}
+                onClick={() => void handleResign()}
+                className="py-2.5 px-4 rounded-lg bg-red-600 hover:bg-red-700 active:translate-y-0.5 text-white text-xs font-bold transition-colors cursor-pointer flex items-center justify-center gap-1.5 disabled:opacity-50"
+              >
+                {submittingResign ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Flag className="w-3.5 h-3.5" />
+                )}
+                Yes, Resign
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmResign(false)}
+                className="py-2.5 px-4 rounded-lg btn-chess-secondary text-xs font-bold cursor-pointer"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Exit Match Confirmation Modal (Active Match) */}
+      {confirmExitActive && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 animate-in fade-in duration-150">
+          <div className="w-full max-w-sm bg-white dark:bg-[#262421] border border-[#DFDDD8] dark:border-[#3C3A37] rounded-xl shadow-2xl p-5 text-center space-y-4">
+            <div className="w-12 h-12 mx-auto rounded-full bg-amber-500/15 text-amber-500 flex items-center justify-center">
+              <AlertTriangle className="w-6 h-6" />
+            </div>
+            <div>
+              <h3 className="font-display text-base font-bold text-slate-900 dark:text-white">
+                Match in Progress
+              </h3>
+              <p className="text-xs text-stone-600 dark:text-[#9E9C98] mt-1.5 leading-relaxed">
+                You have an active match in progress. Would you like to concede by resigning, or leave to resume later?
+              </p>
+            </div>
+            <div className="space-y-2">
+              <button
+                type="button"
+                disabled={submittingResign}
+                onClick={() => void handleResign()}
+                className="w-full py-2.5 px-4 rounded-lg bg-red-600 hover:bg-red-700 active:translate-y-0.5 text-white text-xs font-bold transition-colors cursor-pointer flex items-center justify-center gap-1.5 disabled:opacity-50"
+              >
+                {submittingResign ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Flag className="w-3.5 h-3.5" />
+                )}
+                Resign Match
+              </button>
+              <button
+                type="button"
+                onClick={onExitMatch}
+                className="w-full py-2.5 px-4 rounded-lg btn-chess-secondary text-xs font-bold cursor-pointer"
+              >
+                Leave & Resume Later
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmExitActive(false)}
+                className="w-full py-2 px-4 text-xs font-semibold text-stone-500 dark:text-[#9E9C98] hover:text-slate-900 dark:hover:text-white cursor-pointer"
+              >
+                Keep Playing
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

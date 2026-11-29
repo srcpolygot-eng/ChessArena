@@ -372,4 +372,19 @@ describe('firestore.rules Static Security Verification', () => {
       );
     }
   });
+
+  it('enforces Action D2 honest resignation security rules (conceding victory to opponent)', () => {
+    assert.match(
+      rules,
+      /incoming\(\)\.resultReason\s*==\s*'resignation'/
+    );
+    assert.match(
+      rules,
+      /request\.auth\.uid\s*==\s*existing\(\)\.whiteId\s*&&\s*incoming\(\)\.result\s*==\s*'0-1'\s*&&\s*incoming\(\)\.winnerId\s*==\s*existing\(\)\.blackId/
+    );
+    assert.match(
+      rules,
+      /request\.auth\.uid\s*==\s*existing\(\)\.blackId\s*&&\s*incoming\(\)\.result\s*==\s*'1-0'\s*&&\s*incoming\(\)\.winnerId\s*==\s*existing\(\)\.whiteId/
+    );
+  });
 });

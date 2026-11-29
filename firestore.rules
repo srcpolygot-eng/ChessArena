@@ -804,11 +804,16 @@ service cloud.firestore {
             && incoming().diff(existing()).affectedKeys().hasOnly(['drawOfferBy', 'updatedAt'])
             && (incoming().drawOfferBy == request.auth.uid || incoming().drawOfferBy == '')
           )
-          // Action D: Accept opponent's draw offer OR resign own side
+          // Action D1: Accept opponent's draw offer
           || (
             existing().status == 'active'
             && (request.auth.uid in existing().participants)
             && incoming().status == 'completed'
+            && incoming().resultReason == 'draw_agreement'
+            && existing().drawOfferBy != ''
+            && existing().drawOfferBy != request.auth.uid
+            && incoming().result == '1/2-1/2'
+            && incoming().winnerId == ''
             && incoming().completedAt == request.time
             && incoming().whiteId == existing().whiteId
             && incoming().blackId == existing().blackId
@@ -817,22 +822,25 @@ service cloud.firestore {
               'status', 'result', 'winnerId', 'resultReason', 'drawOfferBy',
               'whiteRatingDelta', 'blackRatingDelta', 'completedAt', 'updatedAt'
             ])
+          )
+          // Action D2: Resign match (honest resignation: player concedes victory to opponent)
+          || (
+            existing().status == 'active'
+            && (request.auth.uid in existing().participants)
+            && incoming().status == 'completed'
+            && incoming().resultReason == 'resignation'
+            && incoming().completedAt == request.time
+            && incoming().whiteId == existing().whiteId
+            && incoming().blackId == existing().blackId
+            && incoming().participants == existing().participants
             && (
-              (
-                incoming().resultReason == 'draw_agreement'
-                && existing().drawOfferBy != ''
-                && existing().drawOfferBy != request.auth.uid
-                && incoming().result == '1/2-1/2'
-                && incoming().winnerId == ''
-              )
-              || (
-                incoming().resultReason == 'resignation'
-                && (
-                  (request.auth.uid == existing().whiteId && incoming().result == '0-1' && incoming().winnerId == existing().blackId)
-                  || (request.auth.uid == existing().blackId && incoming().result == '1-0' && incoming().winnerId == existing().whiteId)
-                )
-              )
+              (request.auth.uid == existing().whiteId && incoming().result == '0-1' && incoming().winnerId == existing().blackId)
+              || (request.auth.uid == existing().blackId && incoming().result == '1-0' && incoming().winnerId == existing().whiteId)
             )
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'result', 'winnerId', 'resultReason', 'drawOfferBy',
+              'whiteRatingDelta', 'blackRatingDelta', 'completedAt', 'updatedAt'
+            ])
           )
           // Action E: Presence heartbeat inside match
           || (
