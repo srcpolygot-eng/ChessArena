@@ -250,6 +250,8 @@ export const PassAndPlayArena: React.FC<PassAndPlayArenaProps> = ({
       setAnalysis(null);
       setAnalysisError(null);
 
+      playMoveFromSan(moved.san);
+
       const term = evaluateGameTermination(nextChess);
       if (term.isGameOver) {
         setResult(term.result);
@@ -257,13 +259,13 @@ export const PassAndPlayArena: React.FC<PassAndPlayArenaProps> = ({
         setShowEndModal(true);
         if (term.reason === 'stalemate') {
           playSound('stalemate');
+        } else if (term.reason === 'checkmate') {
+          playSound('checkmate');
         } else if (term.result === '1/2-1/2') {
           playSound('draw');
         } else {
           playSound('victory');
         }
-      } else {
-        playMoveFromSan(moved.san);
       }
       return true;
     },

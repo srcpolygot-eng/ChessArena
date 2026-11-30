@@ -223,6 +223,14 @@ export const MatchArena: React.FC<MatchArenaProps> = ({
         }
 
         const isInitialSnapshot = prevStatusRef.current === null;
+        const justBecameActive =
+          (isInitialSnapshot && data.status === 'active' && data.moveCount === 0) ||
+          (!isInitialSnapshot && prevStatusRef.current === 'waiting' && data.status === 'active');
+
+        if (justBecameActive) {
+          playSound('gameStart');
+        }
+
         const hadNewMove = !isInitialSnapshot && data.moveCount > prevMoveCountRef.current;
         const alreadyPlayedOptimistically = data.moveCount <= optimisticMoveCountRef.current;
         const justCompleted =
@@ -234,22 +242,37 @@ export const MatchArena: React.FC<MatchArenaProps> = ({
           setHintSquares(null);
           setCoachAdvice(null);
           const lastSan = data.moves[data.moves.length - 1] || '';
+          if (!alreadyPlayedOptimistically) {
+            playMoveFromSan(lastSan);
+          }
           if (justCompleted) {
             if (data.resultReason === 'stalemate') {
               playSound('stalemate');
+            } else if (data.resultReason === 'checkmate') {
+              playSound('checkmate');
             } else {
-              playGameResult({ result: data.result, winnerId: data.winnerId, currentUid: user.uid });
+              playGameResult({
+                result: data.result,
+                winnerId: data.winnerId,
+                currentUid: user.uid,
+                reason: data.resultReason,
+              });
             }
             setShowEndModal(true);
-          } else if (!alreadyPlayedOptimistically && data.status === 'active') {
-            playMoveFromSan(lastSan);
           }
           setViewingPly(null);
         } else if (justCompleted) {
           if (data.resultReason === 'stalemate') {
             playSound('stalemate');
+          } else if (data.resultReason === 'checkmate') {
+            playSound('checkmate');
           } else {
-            playGameResult({ result: data.result, winnerId: data.winnerId, currentUid: user.uid });
+            playGameResult({
+              result: data.result,
+              winnerId: data.winnerId,
+              currentUid: user.uid,
+              reason: data.resultReason,
+            });
           }
           setShowEndModal(true);
         }
@@ -633,8 +656,9 @@ export const MatchArena: React.FC<MatchArenaProps> = ({
         moveCount: nextMoveCount,
       });
 
-      if (!preview.isGameOver) {
-        playMoveFromSan(preview.san);
+      playMoveFromSan(preview.san);
+      if (preview.isGameOver && preview.san.includes('#')) {
+        playSound('checkmate');
       }
 
       setSubmittingMove(true);

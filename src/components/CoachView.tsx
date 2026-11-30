@@ -184,7 +184,7 @@ export const CoachView: React.FC<CoachViewProps> = ({
           setCoachMoves((prev) => [...prev, played.san]);
           setCoachLastMove({ from: played.from, to: played.to });
           setCoachHint(null);
-          if (temp.isCheckmate()) playSound('defeat');
+          if (temp.isCheckmate()) playSound('checkmate');
           else if (temp.isDraw()) playSound('draw');
           else if (temp.inCheck()) playSound('check');
           else if (played.captured) playSound('capture');
@@ -217,7 +217,7 @@ export const CoachView: React.FC<CoachViewProps> = ({
     setCoachLastMove({ from: played.from, to: played.to });
     setCoachHint(null);
 
-    if (temp.isCheckmate()) playSound('victory');
+    if (temp.isCheckmate()) playSound('checkmate');
     else if (temp.isDraw()) playSound('draw');
     else if (temp.inCheck()) playSound('check');
     else if (played.promotion) playSound('promote');

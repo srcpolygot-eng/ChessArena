@@ -208,9 +208,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       [
                         { type: 'move', label: 'Move' },
                         { type: 'capture', label: 'Capture' },
-                        { type: 'castle', label: 'Castle' },
                         { type: 'check', label: 'Check' },
+                        { type: 'checkmate', label: 'Checkmate' },
+                        { type: 'castle', label: 'Castle' },
                         { type: 'promote', label: 'Promote' },
+                        { type: 'gameStart', label: 'Match Start' },
                         { type: 'victory', label: 'Victory' },
                         { type: 'defeat', label: 'Defeat' },
                         { type: 'draw', label: 'Draw' },

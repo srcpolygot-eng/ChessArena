@@ -2,6 +2,7 @@ export type ChessSoundType =
   | 'move'
   | 'capture'
   | 'check'
+  | 'checkmate'
   | 'castle'
   | 'promote'
   | 'victory'
@@ -24,12 +25,13 @@ export const CHESS_SOUND_URLS: Record<ChessSoundType, string> = {
   capture: '/sounds/capture.mp3',
   castle: '/sounds/castle.mp3',
   check: '/sounds/check.mp3',
+  checkmate: '/sounds/checkmate.mp3',
   promote: '/sounds/promote.mp3',
   victory: '/sounds/victory.mp3',
   defeat: '/sounds/defeat.mp3',
   draw: '/sounds/draw.mp3',
   stalemate: '/sounds/draw.mp3',
-  gameStart: '/sounds/notify.mp3',
+  gameStart: '/sounds/game-start.mp3',
   gameEnd: '/sounds/victory.mp3',
   illegal: '/sounds/illegal.mp3',
   undo: '/sounds/move.mp3',
@@ -125,7 +127,7 @@ function playTactileWoodLayer(ctx: AudioContext, type: ChessSoundType, volume: n
   const now = ctx.currentTime;
   const vol = clampVolume(volume);
 
-  if (type === 'move' || type === 'capture' || type === 'castle' || type === 'undo') {
+  if (type === 'move' || type === 'capture' || type === 'castle' || type === 'undo' || type === 'checkmate') {
     const triggerKnock = (offset: number, centerFreq: number, q: number, level: number) => {
       const src = ctx.createBufferSource();
       src.buffer = getWoodNoiseBuffer(ctx);
@@ -150,6 +152,9 @@ function playTactileWoodLayer(ctx: AudioContext, type: ChessSoundType, volume: n
     } else if (type === 'capture') {
       triggerKnock(0, 980 + (Math.random() - 0.5) * 80, 1.8, 0.34);
       triggerKnock(0.018, 420, 1.5, 0.2);
+    } else if (type === 'checkmate') {
+      triggerKnock(0, 920, 1.8, 0.42);
+      triggerKnock(0.025, 420, 1.5, 0.32);
     } else if (type === 'castle') {
       triggerKnock(0, 720, 2.2, 0.22);
       triggerKnock(0.075, 860, 2.4, 0.24);
@@ -170,6 +175,8 @@ function playBuffer(ctx: AudioContext, buffer: AudioBuffer, type: ChessSoundType
     source.playbackRate.setValueAtTime(0.88, ctx.currentTime);
   } else if (type === 'gameStart') {
     source.playbackRate.setValueAtTime(1.06, ctx.currentTime);
+  } else if (type === 'checkmate') {
+    source.playbackRate.setValueAtTime(1.0, ctx.currentTime);
   }
 
   const gainNode = ctx.createGain();
@@ -235,6 +242,14 @@ function playSynthesizedFallback(type: ChessSoundType, volume: number): void {
       playTone(620, 460, 0.12, 0.18, 'sine', 0);
       playTone(780, 580, 0.15, 0.16, 'triangle', 0.06);
       break;
+    case 'checkmate':
+      playTone(220, 95, 0.12, 0.28, 'sawtooth', 0);
+      playTone(130.81, 130.81, 0.75, 0.22, 'sine', 0.04);
+      playTone(261.63, 261.63, 0.85, 0.24, 'sine', 0.05);
+      playTone(329.63, 329.63, 0.95, 0.25, 'sine', 0.06);
+      playTone(392.00, 392.00, 1.05, 0.22, 'sine', 0.07);
+      playTone(523.25, 523.25, 1.15, 0.20, 'sine', 0.08);
+      break;
     case 'promote':
       playTone(440, 440, 0.085, 0.14, 'sine', 0);
       playTone(554.37, 554.37, 0.085, 0.14, 'sine', 0.07);
@@ -274,7 +289,8 @@ function playSynthesizedFallback(type: ChessSoundType, volume: number): void {
 }
 
 export function resolveSanSoundType(san: string): ChessSoundType {
-  if (san.includes('+') || san.includes('#')) return 'check';
+  if (san.includes('#')) return 'checkmate';
+  if (san.includes('+')) return 'check';
   if (san.includes('=')) return 'promote';
   if (san === 'O-O' || san === 'O-O-O') return 'castle';
   if (san.includes('x')) return 'capture';
@@ -285,8 +301,10 @@ export function resolveGameResultSoundType(params: {
   result: string;
   winnerId?: string;
   currentUid?: string;
+  reason?: string;
 }): ChessSoundType {
-  const { result, winnerId, currentUid } = params;
+  const { result, winnerId, currentUid, reason } = params;
+  if (reason === 'checkmate') return 'checkmate';
   if (result === '1/2-1/2') return 'draw';
   if (winnerId && currentUid) {
     return winnerId === currentUid ? 'victory' : 'defeat';

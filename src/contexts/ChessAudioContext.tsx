@@ -25,7 +25,7 @@ interface ChessAudioContextValue {
   playSound: (type: ChessSoundType, options?: PlaySoundOptions) => void;
   playMoveFromSan: (san: string, options?: PlaySoundOptions) => void;
   playGameResult: (
-    params: { result: string; winnerId?: string; currentUid?: string },
+    params: { result: string; winnerId?: string; currentUid?: string; reason?: string },
     options?: PlaySoundOptions
   ) => void;
   preloadAll: () => Promise<void>;
@@ -137,7 +137,10 @@ export const ChessAudioProvider: React.FC<ChessAudioProviderProps> = ({ enabled,
   );
 
   const playGameResult = useCallback(
-    (params: { result: string; winnerId?: string; currentUid?: string }, options?: PlaySoundOptions) => {
+    (
+      params: { result: string; winnerId?: string; currentUid?: string; reason?: string },
+      options?: PlaySoundOptions
+    ) => {
       playSound(resolveGameResultSoundType(params), options);
     },
     [playSound]
