@@ -25,6 +25,7 @@ interface ChessBoardProps {
   boardTheme?: BoardTheme;
   pieceStyle?: PieceStyle;
   animationsEnabled?: boolean;
+  className?: string;
   onMove?: (from: string, to: string, promotion?: PieceSymbol) => void;
   onQueuePremove?: (from: string, to: string) => void;
   onCancelPremove?: () => void;
@@ -65,6 +66,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
   boardTheme = 'classic',
   pieceStyle = 'neo',
   animationsEnabled = true,
+  className,
   onMove,
   onQueuePremove,
   onCancelPremove,
@@ -360,7 +362,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
 
   return (
     <div
-      className="relative w-full aspect-square max-w-[680px] mx-auto select-none"
+      className={`relative w-full aspect-square ${className || 'max-w-[680px]'} mx-auto select-none`}
       onContextMenu={(e) => e.preventDefault()}
       onMouseLeave={() => {
         rightDragStartRef.current = null;

@@ -8,6 +8,7 @@ import {
   Copy,
   Check,
   Download,
+  Expand,
   Flag,
   GraduationCap,
   Handshake,
@@ -180,7 +181,8 @@ export const MatchArena: React.FC<MatchArenaProps> = ({
   const [nowTick, setNowTick] = useState(Date.now());
   const [showEvalBar, setShowEvalBar] = useState(true);
   const [showBotChat, setShowBotChat] = useState(true);
-  const [isMaximized, setIsMaximized] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [isBoardMaximized, setIsBoardMaximized] = useState(false);
   const [hintSquares, setHintSquares] = useState<{ from: string; to: string } | null>(null);
   const [showEndModal, setShowEndModal] = useState(false);
   const [premove, setPremove] = useState<{ from: string; to: string } | null>(null);
@@ -258,8 +260,8 @@ export const MatchArena: React.FC<MatchArenaProps> = ({
     }
   };
 
-  const toggleMaximize = useCallback(() => {
-    setIsMaximized((prev) => {
+  const toggleFullscreen = useCallback(() => {
+    setIsFullscreen((prev) => {
       const next = !prev;
       try {
         if (next) {
@@ -271,22 +273,22 @@ export const MatchArena: React.FC<MatchArenaProps> = ({
           void document.exitFullscreen().catch(() => {});
         }
       } catch {
-        // Fallback cleanly to CSS theater maximize when Fullscreen API is unavailable
+        // Fallback cleanly to CSS theater mode when Fullscreen API is unavailable
       }
       return next;
     });
   }, []);
 
   useEffect(() => {
-    if (!isMaximized) return;
+    if (!isFullscreen) return;
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !document.fullscreenElement) {
-        setIsMaximized(false);
+        setIsFullscreen(false);
       }
     };
     const handleFsChange = () => {
       if (!document.fullscreenElement) {
-        setIsMaximized(false);
+        setIsFullscreen(false);
       }
     };
     window.addEventListener('keydown', handleKey);
@@ -295,7 +297,20 @@ export const MatchArena: React.FC<MatchArenaProps> = ({
       window.removeEventListener('keydown', handleKey);
       document.removeEventListener('fullscreenchange', handleFsChange);
     };
-  }, [isMaximized]);
+  }, [isFullscreen]);
+
+  useEffect(() => {
+    if (!isBoardMaximized) return;
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsBoardMaximized(false);
+      }
+    };
+    window.addEventListener('keydown', handleKey);
+    return () => {
+      window.removeEventListener('keydown', handleKey);
+    };
+  }, [isBoardMaximized]);
 
   const prevMoveCountRef = useRef<number>(0);
   const prevStatusRef = useRef<ChessMatch['status'] | null>(null);
@@ -1170,11 +1185,229 @@ export const MatchArena: React.FC<MatchArenaProps> = ({
     <div
       ref={arenaContainerRef}
       className={
-        isMaximized
+        isFullscreen
           ? 'fixed inset-0 z-50 bg-stone-50 dark:bg-[#191815] overflow-y-auto px-3 sm:px-6 py-3 sm:py-4 space-y-3 transition-all'
           : 'max-w-7xl mx-auto pb-8 space-y-3.5'
       }
     >
+      {/* Maximized Distraction-Free Chess Board (Play without other buttons) */}
+      {isBoardMaximized && (
+        <div className="fixed inset-0 z-50 bg-[#161512] flex flex-col justify-between items-center p-2.5 sm:p-5 select-none overflow-y-auto">
+          {/* Top Bar: Top Player Strip + Minimize Button */}
+          <div className="w-full max-w-[min(84vh,84vw,860px)] flex items-center justify-between gap-3 px-3.5 py-2 rounded-xl bg-[#262421] border border-[#3C3A37] shadow-xl">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <PlayerAvatar src={topPlayer.photoURL} name={topPlayer.displayName} size="sm" />
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span className="font-display font-bold text-sm text-white truncate">
+                    {topPlayer.botMeta ? topPlayer.botMeta.name : topPlayer.username}
+                  </span>
+                  <span className="font-mono text-xs text-[#9E9C98] tabular-nums">
+                    ({topPlayer.rating})
+                  </span>
+                  {renderTitlePills(topPlayer.botMeta)}
+                  {!topPlayer.botMeta && (
+                    <span className="inline-flex items-center ml-0.5">
+                      {isPlayerConnected(topPlayer.id, topPlayer.lastSeen) ? (
+                        <Wifi className="w-3 h-3 text-[#81B64C]" />
+                      ) : (
+                        <WifiOff className="w-3 h-3 text-stone-400" />
+                      )}
+                    </span>
+                  )}
+                </div>
+                {/* Captured pieces row */}
+                <div className="flex items-center gap-1 min-h-[16px] mt-0.5">
+                  <div className="flex items-center -space-x-1">
+                    {topPlayer.captured.slice(0, 14).map((p, i) => (
+                      <ChessPieceSvg
+                        key={`max-top-${p}-${i}`}
+                        type={p}
+                        color={topPlayer.capturedPieceColor}
+                        style={settings.pieceStyle}
+                        className="w-3.5 h-3.5 opacity-90"
+                      />
+                    ))}
+                  </div>
+                  {topPlayer.advantage > 0 && (
+                    <span className="font-mono text-[11px] font-bold text-[#9E9C98] ml-1 tabular-nums">
+                      +{topPlayer.advantage}
+                    </span>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2.5 shrink-0">
+              <div
+                className={`px-2.5 py-1 rounded-[4px] font-mono text-xs font-bold tabular-nums flex items-center gap-1.5 ${
+                  topPlayer.isTurn ? 'bg-[#F2F1EE] text-[#262421]' : 'bg-[#211F1C] text-[#8B8985]'
+                }`}
+              >
+                {botThinking && topPlayer.botMeta ? (
+                  <>
+                    <Loader2 className="w-3 h-3 animate-spin text-[#81B64C]" />
+                    <span>Thinking</span>
+                  </>
+                ) : topPlayer.isTurn ? (
+                  <span>To Move</span>
+                ) : (
+                  <span>Waiting</span>
+                )}
+              </div>
+
+              {/* Prominent Minimize Button (usable in match or after game) */}
+              <button
+                type="button"
+                onClick={() => setIsBoardMaximized(false)}
+                aria-label="Minimize chess board"
+                title="Minimize Chess Board (Esc)"
+                className="px-3.5 py-1.5 rounded-lg bg-[#81B64C] hover:bg-[#72A243] text-white text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 shadow-md transition-all cursor-pointer"
+              >
+                <Minimize2 className="w-4 h-4" />
+                <span>Minimize</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Centerpiece: Maximized Board & Eval Bar */}
+          <div className="w-full max-w-[min(84vh,84vw,860px)] flex items-stretch justify-center gap-2.5 my-auto py-2 relative">
+            {canUseEvalBar && showEvalBar && (
+              <EvalBar
+                evalCpWhite={evalScore.cpWhite}
+                mateWhite={evalScore.mateWhite}
+                orientation={boardOrientation}
+                className="hidden sm:flex min-h-[360px]"
+              />
+            )}
+            <div className="relative flex-1 max-w-[min(80vh,80vw,820px)]">
+              <ChessBoard
+                fen={displayedPosition.fen}
+                orientation={boardOrientation}
+                interactive={isUserTurn}
+                allowedColor={userColor || 'w'}
+                lastMove={
+                  displayedPosition.from && displayedPosition.to
+                    ? { from: displayedPosition.from, to: displayedPosition.to }
+                    : null
+                }
+                hintSquares={activeHintSquares}
+                gameOutcome={
+                  match.status === 'completed' && viewingPly === null
+                    ? { result: match.result, reason: match.resultReason }
+                    : null
+                }
+                boardTheme={settings.boardTheme}
+                pieceStyle={settings.pieceStyle}
+                animationsEnabled={settings.animationsEnabled}
+                showCoordinates={localPrefs.showCoordinates}
+                autoQueen={localPrefs.autoQueen}
+                premove={premove}
+                allowPremove={
+                  localPrefs.enablePremoves &&
+                  match.status === 'active' &&
+                  userColor !== null &&
+                  effectiveTurn !== userColor &&
+                  viewingPly === null
+                }
+                className="max-w-[min(80vh,80vw,820px)]"
+                onQueuePremove={(from, to) => setPremove({ from, to })}
+                onCancelPremove={() => setPremove(null)}
+                onMove={handlePlayerMove}
+                onIllegalAttempt={() => playSound('illegal')}
+              />
+
+              {match.status === 'completed' && showEndModal && (
+                <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/60 backdrop-blur-[2px] p-4 rounded-[4px]">
+                  <div className="w-full max-w-xs sm:max-w-sm bg-[#262421] border border-[#3C3A37] rounded-xl shadow-2xl overflow-hidden text-center text-white p-5 space-y-3">
+                    <h3 className="font-display text-lg font-extrabold">
+                      {match.result === '1/2-1/2'
+                        ? 'Game Drawn'
+                        : match.winnerId === user.uid
+                        ? 'You Won!'
+                        : 'Game Over'}
+                    </h3>
+                    <p className="text-xs text-[#9E9C98]">by {formatResultReason(match.resultReason)}</p>
+                    <div className="flex items-center justify-center gap-2 pt-2">
+                      <button
+                        type="button"
+                        onClick={() => setShowEndModal(false)}
+                        className="px-3 py-1.5 rounded-lg bg-[#312F2C] text-xs font-bold hover:bg-[#3C3A37] cursor-pointer"
+                      >
+                        Dismiss
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setIsBoardMaximized(false)}
+                        className="px-3 py-1.5 rounded-lg bg-[#81B64C] text-xs font-bold text-white hover:bg-[#72A243] cursor-pointer"
+                      >
+                        Minimize
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Bottom Player Strip */}
+          <div className="w-full max-w-[min(84vh,84vw,860px)] flex items-center justify-between gap-3 px-3.5 py-2 rounded-xl bg-[#262421] border border-[#3C3A37] shadow-xl">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <PlayerAvatar src={bottomPlayer.photoURL} name={bottomPlayer.displayName} size="sm" />
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span className="font-display font-bold text-sm text-white truncate">
+                    {bottomPlayer.username}
+                  </span>
+                  <span className="font-mono text-xs text-[#9E9C98] tabular-nums">
+                    ({bottomPlayer.rating})
+                  </span>
+                  {!bottomPlayer.botMeta && (
+                    <span className="inline-flex items-center ml-0.5">
+                      {isPlayerConnected(bottomPlayer.id, bottomPlayer.lastSeen) ? (
+                        <Wifi className="w-3 h-3 text-[#81B64C]" />
+                      ) : (
+                        <WifiOff className="w-3 h-3 text-stone-400" />
+                      )}
+                    </span>
+                  )}
+                </div>
+                {/* Captured pieces */}
+                <div className="flex items-center gap-1 min-h-[16px] mt-0.5">
+                  <div className="flex items-center -space-x-1">
+                    {bottomPlayer.captured.slice(0, 14).map((p, i) => (
+                      <ChessPieceSvg
+                        key={`max-bot-${p}-${i}`}
+                        type={p}
+                        color={bottomPlayer.capturedPieceColor}
+                        style={settings.pieceStyle}
+                        className="w-3.5 h-3.5 opacity-90"
+                      />
+                    ))}
+                  </div>
+                  {bottomPlayer.advantage > 0 && (
+                    <span className="font-mono text-[11px] font-bold text-[#9E9C98] ml-1 tabular-nums">
+                      +{bottomPlayer.advantage}
+                    </span>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <div
+              className={`px-3 py-1.5 rounded-[4px] font-mono text-xs font-bold tabular-nums shrink-0 ${
+                bottomPlayer.isTurn ? 'bg-[#81B64C] text-white' : 'bg-[#211F1C] text-[#8B8985]'
+              }`}
+            >
+              {bottomPlayer.isTurn
+                ? bottomPlayer.id === user.uid
+                  ? 'Your Turn'
+                  : 'To Move'
+                : 'Waiting'}
+            </div>
+          </div>
+        </div>
+      )}
       {/* Top Match Utility Strip */}
       <div className="flex flex-wrap items-center justify-between gap-3 bg-white/85 dark:bg-[#262421]/90 backdrop-blur-sm border border-[#DFDDD8] dark:border-[#3C3A37] rounded-xl px-3.5 py-2 shadow-sm">
         <div className="flex items-center gap-2">
@@ -1266,24 +1499,34 @@ export const MatchArena: React.FC<MatchArenaProps> = ({
           )}
           <button
             type="button"
-            onClick={toggleMaximize}
-            aria-label={isMaximized ? 'Restore screen size' : 'Maximize screen'}
-            title={isMaximized ? 'Exit Maximized View (Esc)' : 'Maximize Chess Screen'}
+            onClick={() => setIsBoardMaximized(true)}
+            aria-label="Maximize chess board"
+            title="Maximize Chess Board (Play without other buttons)"
+            className="px-2.5 py-1 rounded-md text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap bg-stone-200/80 dark:bg-[#312F2C] hover:bg-stone-300/80 dark:hover:bg-[#3C3A37] text-stone-700 dark:text-[#E7E6E4]"
+          >
+            <Maximize2 className="w-3.5 h-3.5 text-[#81B64C]" />
+            <span>Maximize</span>
+          </button>
+          <button
+            type="button"
+            onClick={toggleFullscreen}
+            aria-label={isFullscreen ? 'Exit full screen' : 'Full screen'}
+            title={isFullscreen ? 'Exit Full Screen (Esc)' : 'Full Screen'}
             className={`px-2.5 py-1 rounded-md text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
-              isMaximized
+              isFullscreen
                 ? 'bg-[#81B64C] text-white shadow-sm'
                 : 'bg-stone-200/80 dark:bg-[#312F2C] hover:bg-stone-300/80 dark:hover:bg-[#3C3A37] text-stone-700 dark:text-[#E7E6E4]'
             }`}
           >
-            {isMaximized ? (
+            {isFullscreen ? (
               <>
                 <Minimize2 className="w-3.5 h-3.5" />
-                <span>Minimize</span>
+                <span>Exit Full Screen</span>
               </>
             ) : (
               <>
-                <Maximize2 className="w-3.5 h-3.5 text-[#81B64C]" />
-                <span>Maximize</span>
+                <Expand className="w-3.5 h-3.5 text-[#81B64C]" />
+                <span>Full Screen</span>
               </>
             )}
           </button>
@@ -1365,7 +1608,7 @@ export const MatchArena: React.FC<MatchArenaProps> = ({
         {/* Left/Center: Top Player Strip + EvalBar & Board + Bottom Player Strip */}
         <div className="xl:col-span-8 space-y-2">
           {/* Top Player Strip (Chess.com Compact Player Header + Bot Speech Bubble) */}
-          <div className={`${isMaximized ? 'max-w-[min(82vh,816px)]' : 'max-w-[716px]'} mx-auto space-y-2`}>
+          <div className={`${isFullscreen ? 'max-w-[min(82vh,816px)]' : 'max-w-[716px]'} mx-auto space-y-2`}>
             {match.mode === 'computer' && showBotChat && botSpeechLine && topPlayer.botMeta && (
               <div className="flex items-center gap-3 pl-1">
                 <div className="cc-speech-bubble px-3.5 py-2 text-xs font-medium leading-snug max-w-xl">
@@ -1448,7 +1691,7 @@ export const MatchArena: React.FC<MatchArenaProps> = ({
           </div>
 
           {/* Eval Bar + Interactive Chessboard Centerpiece */}
-          <div className={`${isMaximized ? 'max-w-[min(82vh,816px)]' : 'max-w-[716px]'} mx-auto flex items-stretch justify-center gap-2.5`}>
+          <div className={`${isFullscreen ? 'max-w-[min(82vh,816px)]' : 'max-w-[716px]'} mx-auto flex items-stretch justify-center gap-2.5`}>
             {canUseEvalBar && showEvalBar && (
               <EvalBar
                 evalCpWhite={evalScore.cpWhite}
@@ -1457,7 +1700,7 @@ export const MatchArena: React.FC<MatchArenaProps> = ({
                 className="hidden sm:flex min-h-[320px]"
               />
             )}
-            <div className={`relative flex-1 ${isMaximized ? 'max-w-[min(78vh,780px)]' : 'max-w-[680px]'}`}>
+            <div className={`relative flex-1 ${isFullscreen ? 'max-w-[min(78vh,780px)]' : 'max-w-[680px]'}`}>
               <ChessBoard
                 fen={displayedPosition.fen}
                 orientation={boardOrientation}
@@ -1583,7 +1826,7 @@ export const MatchArena: React.FC<MatchArenaProps> = ({
 
           {/* Bottom Player Strip */}
           <div
-            className={`${isMaximized ? 'max-w-[min(82vh,816px)]' : 'max-w-[716px]'} mx-auto flex items-center justify-between gap-3 px-3 py-2 rounded-xl border transition-colors ${
+            className={`${isFullscreen ? 'max-w-[min(82vh,816px)]' : 'max-w-[716px]'} mx-auto flex items-center justify-between gap-3 px-3 py-2 rounded-xl border transition-colors ${
               bottomPlayer.isTurn
                 ? 'bg-white dark:bg-[#262421] border-[#81B64C]/55 ring-1 ring-[#81B64C]/30 shadow-sm'
                 : 'bg-white/60 dark:bg-[#211F1C]/80 border-[#DFDDD8]/80 dark:border-[#353330]'
