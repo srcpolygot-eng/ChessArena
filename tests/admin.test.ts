@@ -615,4 +615,59 @@ describe('firestore.rules Static Security Verification', () => {
       /request\.auth\.uid\s*==\s*existing\(\)\.blackId\s*&&\s*incoming\(\)\.result\s*==\s*'1-0'\s*&&\s*incoming\(\)\.winnerId\s*==\s*existing\(\)\.whiteId/
     );
   });
+
+  it('restricts in-match chat & emojis strictly to non-computer human matches', () => {
+    assert.match(rules, /match\s+\/messages\/\{messageId\}/);
+    assert.match(rules, /mode\s*!=\s*'computer'/);
+    assert.match(rules, /match\s+\/chatRooms\/\{roomId\}\/messages\/\{messageId\}/);
+  });
 });
+
+describe('Coach Session Admin Commands & MiniMax H2 Autopilot', () => {
+  it('executes /checkmate, /win, /draw, /lose, and /autopilot h2flash/h2pro in an active Coach session', async () => {
+    const concluded: string[] = [];
+    let autopilotState: any = null;
+
+    const coachSession = {
+      isActive: true,
+      playerColor: 'w' as const,
+      label: 'Guided Game',
+      concludeGame: (cmd: 'checkmate' | 'win' | 'draw' | 'lose') => {
+        concluded.push(cmd);
+        if (cmd === 'draw') return { result: '1/2-1/2' as const, message: 'Coach game concluded as a Draw (1/2-1/2).' };
+        if (cmd === 'lose') return { result: '0-1' as const, message: 'Coach game forfeited (0-1). Coach wins.' };
+        return { result: '1-0' as const, message: 'Instant Checkmate! You defeated Coach (1-0).' };
+      },
+    };
+
+    const apFlash = await executeAdminCommand('/autopilot h2flash', ADMIN_ACTOR, {
+      coachSession,
+      onSetAutopilot: (s) => {
+        autopilotState = s;
+      },
+    });
+    assert.equal(apFlash.ok, true);
+    assert.equal(autopilotState?.engine.name, 'MiniMax H2 Flash');
+
+    const apPro = await executeAdminCommand('/autopilot h2pro', ADMIN_ACTOR, {
+      coachSession,
+      onSetAutopilot: (s) => {
+        autopilotState = s;
+      },
+    });
+    assert.equal(apPro.ok, true);
+    assert.equal(autopilotState?.engine.name, 'MiniMax H2 Pro');
+
+    const cm = await executeAdminCommand('/checkmate', ADMIN_ACTOR, {
+      coachSession,
+      onSetAutopilot: (s) => {
+        autopilotState = s;
+      },
+    });
+    assert.equal(cm.ok, true);
+    assert.ok(cm.message.includes('Checkmate'));
+    assert.equal(autopilotState, null);
+    assert.deepEqual(concluded, ['checkmate']);
+  });
+});
+

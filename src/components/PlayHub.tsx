@@ -575,7 +575,7 @@ export const PlayHub: React.FC<PlayHubProps> = ({
             <div>
               <div className="flex items-center justify-between mb-3">
                 <h3 className="font-display text-xs font-extrabold uppercase tracking-wider text-stone-500 dark:text-[#9E9C98]">
-                  MiniMax H1 Engine Lineup ({COMPUTER_BOTS.length} Bots)
+                  MiniMax H1 &amp; H2 Engine Lineup ({COMPUTER_BOTS.length} Bots)
                 </h3>
                 <span className="text-xs font-mono text-stone-500 dark:text-[#9E9C98]">
                   Runs in Web Worker · 60fps UI
@@ -585,14 +585,14 @@ export const PlayHub: React.FC<PlayHubProps> = ({
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
                 {COMPUTER_BOTS.map((bot) => {
                   const active = selectedBot.id === bot.id;
-                  const isUltra = bot.difficulty === 'ultra';
-                  const isPro = bot.id === MINIMAX_H1_PRO.id;
+                  const isUltra = bot.difficulty === 'ultra' || bot.id.includes('_h2_pro');
+                  const isPro = bot.id === MINIMAX_H1_PRO.id || bot.id.includes('_h2_flash');
 
                   return (
                     <button
                       key={bot.id}
                       type="button"
-                      id={`select-bot-${bot.difficulty}`}
+                      id={`select-bot-${bot.id}`}
                       onClick={() => setSelectedBot(bot)}
                       className={`relative text-left p-4 rounded-xl border-2 transition-all cursor-pointer flex flex-col justify-between gap-3 ${
                         active

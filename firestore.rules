@@ -910,6 +910,30 @@ service cloud.firestore {
           )
         );
       allow delete: if false;
+
+      // 9b. Player-to-Player Match Chat (human matches only — bots do not have player chat)
+      match /messages/{messageId} {
+        allow read: if isSignedIn() && isValidId(matchId)
+          && (
+            isAdmin()
+            || request.auth.uid in get(/databases/$(database)/documents/matches/$(matchId)).data.participants
+          );
+        allow create: if isNotBanned()
+          && isValidId(matchId)
+          && isValidId(messageId)
+          && request.auth.uid in get(/databases/$(database)/documents/matches/$(matchId)).data.participants
+          && get(/databases/$(database)/documents/matches/$(matchId)).data.mode != 'computer'
+          && incoming().keys().hasAll(['senderId', 'senderUsername', 'senderDisplayName', 'senderPhotoURL', 'text', 'createdAt'])
+          && incoming().keys().hasOnly(['senderId', 'senderUsername', 'senderDisplayName', 'senderPhotoURL', 'text', 'emoji', 'createdAt'])
+          && incoming().senderId == request.auth.uid
+          && incoming().senderUsername is string && incoming().senderUsername.size() >= 1 && incoming().senderUsername.size() <= 32
+          && incoming().senderDisplayName is string && incoming().senderDisplayName.size() >= 1 && incoming().senderDisplayName.size() <= 40
+          && incoming().senderPhotoURL is string && incoming().senderPhotoURL.size() <= 32768
+          && incoming().text is string && incoming().text.size() >= 1 && incoming().text.size() <= 400
+          && (!('emoji' in incoming()) || (incoming().emoji is string && incoming().emoji.size() <= 16))
+          && incoming().createdAt == request.time;
+        allow update, delete: if isAdmin();
+      }
     }
 
     // 10. User Progression (Daily Rewards, Streaks, Daily Puzzle, Rush & Vision Bests)
@@ -1042,6 +1066,24 @@ service cloud.firestore {
         && incoming().keys().hasAll(['uid', 'username', 'usernameLower', 'grantedBy', 'createdAt', 'updatedAt'])
         && incoming().keys().hasOnly(['uid', 'username', 'usernameLower', 'grantedBy', 'grantedByEmail', 'role', 'createdAt', 'updatedAt']);
       allow delete: if isSuperAdmin() && isValidId(uid);
+    }
+
+    // 14. Player Chat Rooms (Global Lobby & Friend Direct Messages)
+    match /chatRooms/{roomId}/messages/{messageId} {
+      allow read: if isSignedIn() && isValidId(roomId);
+      allow create: if isNotBanned()
+        && isValidId(roomId)
+        && isValidId(messageId)
+        && incoming().keys().hasAll(['senderId', 'senderUsername', 'senderDisplayName', 'senderPhotoURL', 'text', 'createdAt'])
+        && incoming().keys().hasOnly(['senderId', 'senderUsername', 'senderDisplayName', 'senderPhotoURL', 'text', 'emoji', 'createdAt'])
+        && incoming().senderId == request.auth.uid
+        && incoming().senderUsername is string && incoming().senderUsername.size() >= 1 && incoming().senderUsername.size() <= 32
+        && incoming().senderDisplayName is string && incoming().senderDisplayName.size() >= 1 && incoming().senderDisplayName.size() <= 40
+        && incoming().senderPhotoURL is string && incoming().senderPhotoURL.size() <= 32768
+        && incoming().text is string && incoming().text.size() >= 1 && incoming().text.size() <= 400
+        && (!('emoji' in incoming()) || (incoming().emoji is string && incoming().emoji.size() <= 16))
+        && incoming().createdAt == request.time;
+      allow update, delete: if isAdmin();
     }
   }
 }

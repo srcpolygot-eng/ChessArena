@@ -18,7 +18,8 @@ export type ChessSoundType =
 
 /**
  * Royalty-free (CC0 1.0 Public Domain) chess audio assets served from /public/sounds/.
- * Studio-normalized for low-latency Web Audio API playback with acoustic transient layering.
+ * Studio-normalized for low-latency Web Audio API playback with acoustic transient layering
+ * and reliable HTMLAudioElement + Web Audio synthesis fallbacks.
  */
 export const CHESS_SOUND_URLS: Record<ChessSoundType, string> = {
   move: '/sounds/move.mp3',
@@ -41,8 +42,10 @@ export const CHESS_SOUND_URLS: Record<ChessSoundType, string> = {
 
 let audioCtx: AudioContext | null = null;
 let noiseBuffer: AudioBuffer | null = null;
+let audioUnlocked = false;
 const decodedBufferCache = new Map<string, AudioBuffer>();
 const inflightDecodes = new Map<string, Promise<AudioBuffer | null>>();
+const htmlAudioPool = new Map<string, HTMLAudioElement>();
 
 function clampVolume(value: number): number {
   if (!Number.isFinite(value)) return 0.8;
@@ -51,18 +54,28 @@ function clampVolume(value: number): number {
 
 function getAudioContext(): AudioContext | null {
   if (typeof window === 'undefined') return null;
+  if (audioCtx && audioCtx.state === 'closed') {
+    audioCtx = null;
+    noiseBuffer = null;
+    decodedBufferCache.clear();
+  }
   if (!audioCtx) {
     const AudioContextClass =
       window.AudioContext ||
       (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (AudioContextClass) {
-      audioCtx = new AudioContextClass();
+      try {
+        audioCtx = new AudioContextClass();
+      } catch {
+        audioCtx = null;
+      }
     }
   }
-  if (audioCtx && audioCtx.state === 'suspended') {
-    void audioCtx.resume().catch(() => {});
-  }
   return audioCtx;
+}
+
+export function isAudioContextRunning(): boolean {
+  return Boolean(audioCtx && audioCtx.state === 'running');
 }
 
 function getWoodNoiseBuffer(ctx: AudioContext): AudioBuffer {
@@ -80,10 +93,36 @@ function getWoodNoiseBuffer(ctx: AudioContext): AudioBuffer {
   return buffer;
 }
 
+/**
+ * Unlocks Web Audio on user interaction (including iOS Safari silent-buffer priming).
+ * Safe to call repeatedly; no-ops once the AudioContext is already running.
+ */
 export function unlockChessAudio(): void {
   const ctx = getAudioContext();
-  if (ctx && ctx.state === 'suspended') {
-    void ctx.resume().catch(() => {});
+  if (!ctx) return;
+
+  if (ctx.state === 'running' && audioUnlocked) {
+    return;
+  }
+
+  try {
+    if (ctx.state !== 'running') {
+      void ctx.resume().then(() => {
+        audioUnlocked = ctx.state === 'running';
+      }).catch(() => {});
+    }
+
+    // Play a 1-sample silent buffer to unlock hardware output on iOS/Safari
+    const silent = ctx.createBuffer(1, 1, ctx.sampleRate);
+    const src = ctx.createBufferSource();
+    src.buffer = silent;
+    src.connect(ctx.destination);
+    src.start(0);
+    if (ctx.state === 'running') {
+      audioUnlocked = true;
+    }
+  } catch {
+    // ignore unlock errors
   }
 }
 
@@ -99,10 +138,16 @@ async function fetchAndDecodeBuffer(url: string): Promise<AudioBuffer | null> {
     try {
       const ctx = getAudioContext();
       if (!ctx) return null;
-      const response = await fetch(url);
+      const response = await fetch(url, { cache: 'force-cache' });
       if (!response.ok) return null;
+      const contentType = response.headers.get('content-type') || '';
+      if (contentType.includes('text/html')) {
+        return null;
+      }
       const arrayBuffer = await response.arrayBuffer();
-      const audioBuffer = await ctx.decodeAudioData(arrayBuffer);
+      if (arrayBuffer.byteLength === 0) return null;
+      // Pass a fresh copy to avoid detached-buffer issues on Safari
+      const audioBuffer = await ctx.decodeAudioData(arrayBuffer.slice(0));
       decodedBufferCache.set(url, audioBuffer);
       return audioBuffer;
     } catch {
@@ -189,10 +234,7 @@ function playBuffer(ctx: AudioContext, buffer: AudioBuffer, type: ChessSoundType
   playTactileWoodLayer(ctx, type, volume * 0.55);
 }
 
-function playSynthesizedFallback(type: ChessSoundType, volume: number): void {
-  const ctx = getAudioContext();
-  if (!ctx) return;
-
+function renderSynthesizedOnRunningContext(ctx: AudioContext, type: ChessSoundType, volume: number): void {
   const now = ctx.currentTime;
   const volScale = clampVolume(volume);
 
@@ -247,8 +289,8 @@ function playSynthesizedFallback(type: ChessSoundType, volume: number): void {
       playTone(130.81, 130.81, 0.75, 0.22, 'sine', 0.04);
       playTone(261.63, 261.63, 0.85, 0.24, 'sine', 0.05);
       playTone(329.63, 329.63, 0.95, 0.25, 'sine', 0.06);
-      playTone(392.00, 392.00, 1.05, 0.22, 'sine', 0.07);
-      playTone(523.25, 523.25, 1.15, 0.20, 'sine', 0.08);
+      playTone(392.0, 392.0, 1.05, 0.22, 'sine', 0.07);
+      playTone(523.25, 523.25, 1.15, 0.2, 'sine', 0.08);
       break;
     case 'promote':
       playTone(440, 440, 0.085, 0.14, 'sine', 0);
@@ -285,6 +327,54 @@ function playSynthesizedFallback(type: ChessSoundType, volume: number): void {
     case 'notify':
       playTone(660, 880, 0.085, 0.12, 'sine', 0);
       break;
+  }
+}
+
+function playSynthesizedFallback(type: ChessSoundType, volume: number): void {
+  const ctx = getAudioContext();
+  if (!ctx) return;
+
+  if (ctx.state === 'running') {
+    try {
+      renderSynthesizedOnRunningContext(ctx, type, volume);
+    } catch {
+      // ignore synthesis failure
+    }
+    return;
+  }
+
+  void ctx
+    .resume()
+    .then(() => {
+      if (ctx.state === 'running') {
+        renderSynthesizedOnRunningContext(ctx, type, volume);
+      }
+    })
+    .catch(() => {
+      // Autoplay blocked until next user gesture
+    });
+}
+
+function playHtmlAudioFallback(url: string, type: ChessSoundType, vol: number): void {
+  try {
+    let baseAudio = htmlAudioPool.get(url);
+    if (!baseAudio) {
+      baseAudio = new Audio(url);
+      baseAudio.preload = 'auto';
+      htmlAudioPool.set(url, baseAudio);
+    }
+    // Clone node so overlapping moves/captures never cut each other off
+    const instance = baseAudio.cloneNode(true) as HTMLAudioElement;
+    instance.volume = vol;
+    instance.currentTime = 0;
+    const playPromise = instance.play();
+    if (playPromise && typeof playPromise.catch === 'function') {
+      playPromise.catch(() => {
+        playSynthesizedFallback(type, vol);
+      });
+    }
+  } catch {
+    playSynthesizedFallback(type, vol);
   }
 }
 
@@ -336,27 +426,33 @@ export function playChessSound(type: ChessSoundType, enabled: boolean, volume?: 
   const cached = decodedBufferCache.get(url);
 
   if (ctx && cached) {
-    try {
-      playBuffer(ctx, cached, type, vol);
+    if (ctx.state === 'running') {
+      try {
+        playBuffer(ctx, cached, type, vol);
+        return;
+      } catch {
+        // Fall through to HTMLAudioElement fallback
+      }
+    } else {
+      // Wait for AudioContext.resume() before scheduling playback so suspended contexts never drop audio
+      void ctx
+        .resume()
+        .then(() => {
+          if (ctx.state === 'running') {
+            audioUnlocked = true;
+            playBuffer(ctx, cached, type, vol);
+          } else {
+            playHtmlAudioFallback(url, type, vol);
+          }
+        })
+        .catch(() => {
+          playHtmlAudioFallback(url, type, vol);
+        });
       return;
-    } catch {
-      // Fall through to HTMLAudioElement fallback
     }
   }
 
   // Trigger background decode for instant zero-latency playback next time
   void fetchAndDecodeBuffer(url);
-
-  try {
-    const audio = new Audio(url);
-    audio.volume = vol;
-    const playPromise = audio.play();
-    if (playPromise && typeof playPromise.catch === 'function') {
-      playPromise.catch(() => {
-        playSynthesizedFallback(type, vol);
-      });
-    }
-  } catch {
-    playSynthesizedFallback(type, vol);
-  }
+  playHtmlAudioFallback(url, type, vol);
 }

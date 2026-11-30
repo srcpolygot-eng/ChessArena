@@ -106,7 +106,7 @@ export const ChessAudioProvider: React.FC<ChessAudioProviderProps> = ({ enabled,
     };
   }, [enabled]);
 
-  // Unlock browser AudioContext cleanly on the user's first gesture
+  // Unlock browser AudioContext cleanly on user gestures and when returning to the tab
   useEffect(() => {
     const handleGesture = () => {
       unlockChessAudio();
@@ -115,11 +115,23 @@ export const ChessAudioProvider: React.FC<ChessAudioProviderProps> = ({ enabled,
       }
     };
 
-    window.addEventListener('pointerdown', handleGesture, { once: true, passive: true });
-    window.addEventListener('keydown', handleGesture, { once: true, passive: true });
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        unlockChessAudio();
+      }
+    };
+
+    window.addEventListener('pointerdown', handleGesture, { passive: true });
+    window.addEventListener('click', handleGesture, { passive: true });
+    window.addEventListener('touchstart', handleGesture, { passive: true });
+    window.addEventListener('keydown', handleGesture, { passive: true });
+    document.addEventListener('visibilitychange', handleVisibility);
     return () => {
       window.removeEventListener('pointerdown', handleGesture);
+      window.removeEventListener('click', handleGesture);
+      window.removeEventListener('touchstart', handleGesture);
       window.removeEventListener('keydown', handleGesture);
+      document.removeEventListener('visibilitychange', handleVisibility);
     };
   }, []);
 

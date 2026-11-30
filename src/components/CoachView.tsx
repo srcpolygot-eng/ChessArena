@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Chess, type Color, type PieceSymbol, type Square } from 'chess.js';
 import {
   BookOpen,
+  Bot,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -32,6 +33,7 @@ import {
   askCoachPosition,
   evaluateMoveWithCoach,
   getCoachPracticeMove,
+  getStockfishBestMove,
   type CoachMoveFeedback,
   type CoachPositionReport,
   type CoachSkillTier,
@@ -41,7 +43,10 @@ import { detectOpening, FEATURED_OPENINGS, type OpeningCatalogEntry } from '../l
 import { ENDGAME_DRILLS, type EndgameDrill } from '../lib/puzzlesData';
 import { downloadPgnFile, generateMatchPgn } from '../lib/pgn';
 import { recordVisionScore } from '../lib/firestoreService';
+import { computeBestBotMoveAsync } from '../lib/botWorkerClient';
+import type { AdminCoachSessionContext } from '../lib/adminService';
 import type {
+  ComputerBot,
   LocalPlayPreferences,
   MatchVariant,
   UserPrivateProfile,
@@ -57,6 +62,10 @@ interface CoachViewProps {
   localPrefs: LocalPlayPreferences;
   progression: UserProgression | null;
   initialTab?: CoachTab;
+  isAdmin?: boolean;
+  autopilotState?: { enabled: boolean; engine: ComputerBot } | null;
+  onSetAutopilot?: (state: { enabled: boolean; engine: ComputerBot } | null) => void;
+  onRegisterCoachSession?: (session: AdminCoachSessionContext | null) => void;
 }
 
 const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'] as const;
@@ -79,6 +88,10 @@ export const CoachView: React.FC<CoachViewProps> = ({
   localPrefs,
   progression,
   initialTab = 'play',
+  isAdmin = false,
+  autopilotState = null,
+  onSetAutopilot,
+  onRegisterCoachSession,
 }) => {
   const { playSound } = useChessAudio();
   const [activeTab, setActiveTab] = useState<CoachTab>(initialTab);
@@ -102,7 +115,13 @@ export const CoachView: React.FC<CoachViewProps> = ({
     mateWhite: null,
   });
   const [coachActiveLabel, setCoachActiveLabel] = useState<string>('Guided Game');
+  const [forcedCoachOutcome, setForcedCoachOutcome] = useState<{
+    result: '1-0' | '0-1' | '1/2-1/2';
+    reason: 'checkmate' | 'draw_agreement' | 'resignation';
+    message: string;
+  } | null>(null);
   const coachReplyLockRef = useRef<number>(-1);
+  const coachAutopilotLockRef = useRef<number>(-1);
 
   const coachGame = useMemo(() => {
     const c = createChessFromInitialFen(coachInitialFen);
@@ -117,14 +136,20 @@ export const CoachView: React.FC<CoachViewProps> = ({
   }, [coachInitialFen, coachMoves]);
 
   const coachFen = coachGame.fen();
-  const coachIsOver = coachGame.isGameOver();
+  const coachIsOver = coachGame.isGameOver() || forcedCoachOutcome !== null;
   const coachOpening = useMemo(
     () => (coachVariant === 'standard' ? detectOpening(coachMoves) : null),
     [coachVariant, coachMoves]
   );
 
   const coachOutcome = useMemo(() => {
-    if (!coachIsOver) return null;
+    if (forcedCoachOutcome) {
+      return {
+        result: forcedCoachOutcome.result,
+        reason: forcedCoachOutcome.reason,
+      };
+    }
+    if (!coachGame.isGameOver()) return null;
     if (coachGame.isCheckmate()) {
       return {
         result: (coachGame.turn() === 'w' ? '0-1' : '1-0') as '1-0' | '0-1',
@@ -132,7 +157,7 @@ export const CoachView: React.FC<CoachViewProps> = ({
       };
     }
     return { result: '1/2-1/2' as const, reason: 'stalemate' as const };
-  }, [coachGame, coachIsOver]);
+  }, [coachGame, forcedCoachOutcome]);
 
   const startNewCoachGame = useCallback(
     (opts?: {
@@ -149,6 +174,7 @@ export const CoachView: React.FC<CoachViewProps> = ({
         startFen = getChess960Position(randomChess960Id()).fen;
       }
       coachReplyLockRef.current = -1;
+      coachAutopilotLockRef.current = -1;
       setCoachPlayerColor(nextColor);
       setCoachVariant(nextVariant);
       setCoachInitialFen(startFen);
@@ -157,12 +183,54 @@ export const CoachView: React.FC<CoachViewProps> = ({
       setCoachOrientation(nextColor);
       setCoachFeedback(null);
       setCoachHint(null);
+      setForcedCoachOutcome(null);
       setCoachEval({ cpWhite: 15, mateWhite: null });
       setCoachActiveLabel(opts?.label || (nextVariant === 'chess960' ? 'Chess960 vs Coach' : 'Guided Game'));
       playSound('gameStart');
     },
     [coachPlayerColor, coachVariant, playSound]
   );
+
+  // Register active Coach session with Admin Console so /checkmate, /win, /draw, /lose, /autopilot work seamlessly
+  useEffect(() => {
+    if (!onRegisterCoachSession) return;
+    if (activeTab !== 'play' || coachIsOver) {
+      onRegisterCoachSession(null);
+      return;
+    }
+
+    onRegisterCoachSession({
+      isActive: true,
+      playerColor: coachPlayerColor,
+      label: coachActiveLabel,
+      concludeGame: (command) => {
+        setCoachThinking(false);
+        if (command === 'checkmate' || command === 'win') {
+          const result: '1-0' | '0-1' = coachPlayerColor === 'w' ? '1-0' : '0-1';
+          const message = `Instant Checkmate! You defeated Coach (${result}).`;
+          setForcedCoachOutcome({ result, reason: 'checkmate', message });
+          playSound('checkmate');
+          return { result, message };
+        }
+        if (command === 'draw') {
+          const result = '1/2-1/2' as const;
+          const message = 'Coach game concluded as a Draw (1/2-1/2).';
+          setForcedCoachOutcome({ result, reason: 'draw_agreement', message });
+          playSound('draw');
+          return { result, message };
+        }
+        const result: '1-0' | '0-1' = coachPlayerColor === 'w' ? '0-1' : '1-0';
+        const message = `Coach game forfeited (${result}). Coach wins.`;
+        setForcedCoachOutcome({ result, reason: 'resignation', message });
+        playSound('defeat');
+        return { result, message };
+      },
+    });
+
+    return () => {
+      onRegisterCoachSession(null);
+    };
+  }, [activeTab, coachIsOver, coachPlayerColor, coachActiveLabel, onRegisterCoachSession, playSound]);
 
   // Trigger Coach reply automatically when it's Coach's turn
   useEffect(() => {
@@ -202,48 +270,104 @@ export const CoachView: React.FC<CoachViewProps> = ({
     };
   }, [activeTab, coachFen, coachGame, coachIsOver, coachMoves.length, coachPlayerColor, coachTier, playSound]);
 
-  const handleCoachPlayerMove = (from: string, to: string, promotion?: PieceSymbol) => {
-    if (coachThinking || coachIsOver || coachGame.turn() !== coachPlayerColor) return;
-    const fenBefore = coachFen;
-    const temp = new Chess(fenBefore);
-    const played = temp.move({ from, to, promotion: promotion || 'q' });
-    if (!played) {
-      playSound('illegal');
-      return;
-    }
+  const handleCoachPlayerMove = useCallback(
+    (from: string, to: string, promotion?: PieceSymbol) => {
+      if (coachThinking || coachIsOver || coachGame.turn() !== coachPlayerColor) return;
+      const fenBefore = coachFen;
+      const temp = new Chess(fenBefore);
+      const played = temp.move({ from, to, promotion: promotion || 'q' });
+      if (!played) {
+        playSound('illegal');
+        return;
+      }
 
-    const fenAfter = temp.fen();
-    setCoachMoves((prev) => [...prev, played.san]);
-    setCoachLastMove({ from: played.from, to: played.to });
-    setCoachHint(null);
+      const fenAfter = temp.fen();
+      setCoachMoves((prev) => [...prev, played.san]);
+      setCoachLastMove({ from: played.from, to: played.to });
+      setCoachHint(null);
 
-    if (temp.isCheckmate()) playSound('checkmate');
-    else if (temp.isDraw()) playSound('draw');
-    else if (temp.inCheck()) playSound('check');
-    else if (played.promotion) playSound('promote');
-    else if (played.san === 'O-O' || played.san === 'O-O-O') playSound('castle');
-    else if (played.captured) playSound('capture');
-    else playSound('move');
+      if (temp.isCheckmate()) playSound('checkmate');
+      else if (temp.isDraw()) playSound('draw');
+      else if (temp.inCheck()) playSound('check');
+      else if (played.promotion) playSound('promote');
+      else if (played.san === 'O-O' || played.san === 'O-O-O') playSound('castle');
+      else if (played.captured) playSound('capture');
+      else playSound('move');
 
-    const playedUci = `${played.from}${played.to}${played.promotion || ''}`;
-    void evaluateMoveWithCoach({
-      fenBefore,
-      fenAfter,
-      playedUci,
-      playedSan: played.san,
-      moverColor: coachPlayerColor,
-    }).then((fb) => {
-      setCoachFeedback(fb);
-      // Update eval bar from quick position report
-      void askCoachPosition(fenAfter, { depth: 9, movetimeMs: 120, multiPv: 1 }).then((rep) => {
-        setCoachEval({ cpWhite: rep.cpWhite, mateWhite: rep.mateWhite });
+      const playedUci = `${played.from}${played.to}${played.promotion || ''}`;
+      void evaluateMoveWithCoach({
+        fenBefore,
+        fenAfter,
+        playedUci,
+        playedSan: played.san,
+        moverColor: coachPlayerColor,
+      }).then((fb) => {
+        setCoachFeedback(fb);
+        // Update eval bar from quick position report
+        void askCoachPosition(fenAfter, { depth: 9, movetimeMs: 120, multiPv: 1 }).then((rep) => {
+          setCoachEval({ cpWhite: rep.cpWhite, mateWhite: rep.mateWhite });
+        });
       });
-    });
-  };
+    },
+    [coachFen, coachGame, coachIsOver, coachPlayerColor, coachThinking, playSound]
+  );
+
+  // Admin /autopilot automation inside Play With Coach
+  const isCoachAutopilotActive = isAdmin && Boolean(autopilotState?.enabled) && activeTab === 'play';
+  const coachAutopilotEngine = autopilotState?.engine;
+
+  useEffect(() => {
+    if (!isCoachAutopilotActive || !coachAutopilotEngine) return;
+    if (coachIsOver || coachThinking || coachGame.turn() !== coachPlayerColor) return;
+    if (coachAutopilotLockRef.current === coachMoves.length) return;
+    coachAutopilotLockRef.current = coachMoves.length;
+
+    let cancelled = false;
+    const abortCtrl = new AbortController();
+
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        try {
+          let best: { from: string; to: string; promotion?: string } | null = null;
+          if (coachAutopilotEngine.id === 'computer_stockfish') {
+            try {
+              best = await getStockfishBestMove(coachFen, 12);
+            } catch {
+              best = await computeBestBotMoveAsync(coachFen, coachAutopilotEngine, [], abortCtrl.signal);
+            }
+          } else {
+            best = await computeBestBotMoveAsync(coachFen, coachAutopilotEngine, [], abortCtrl.signal);
+          }
+
+          if (cancelled || !best) return;
+          handleCoachPlayerMove(best.from, best.to, (best.promotion as PieceSymbol | undefined) || undefined);
+        } catch {
+          // ignore aborted worker calls
+        }
+      })();
+    }, 450);
+
+    return () => {
+      cancelled = true;
+      abortCtrl.abort();
+      window.clearTimeout(timer);
+    };
+  }, [
+    isCoachAutopilotActive,
+    coachAutopilotEngine,
+    coachIsOver,
+    coachThinking,
+    coachGame,
+    coachPlayerColor,
+    coachMoves.length,
+    coachFen,
+    handleCoachPlayerMove,
+  ]);
 
   const handleCoachUndo = () => {
     if (coachMoves.length === 0 || coachThinking) return;
     coachReplyLockRef.current = -1;
+    coachAutopilotLockRef.current = -1;
     // Pop back to player's turn (usually 2 plies, or 1 ply if Coach hadn't moved yet)
     const nextMoves = [...coachMoves];
     if (coachGame.turn() === coachPlayerColor && nextMoves.length >= 2) {
@@ -256,6 +380,7 @@ export const CoachView: React.FC<CoachViewProps> = ({
     setCoachLastMove(null);
     setCoachFeedback(null);
     setCoachHint(null);
+    setForcedCoachOutcome(null);
   };
 
   const handleAskCoachHint = async () => {
@@ -596,6 +721,39 @@ export const CoachView: React.FC<CoachViewProps> = ({
                   {coachOpening ? ` · ${coachOpening.eco} ${coachOpening.name}` : ''}
                 </span>
               </div>
+
+              {isCoachAutopilotActive && coachAutopilotEngine && (
+                <div className="bg-[#81B64C]/15 border border-[#81B64C]/40 rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-xs">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Bot className="w-4 h-4 text-[#81B64C] animate-pulse shrink-0" />
+                    <span className="font-mono font-bold text-[#81B64C] truncate">
+                      Autopilot: {coachAutopilotEngine.name} ({coachAutopilotEngine.rating})
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onSetAutopilot?.(null)}
+                    className="px-2 py-0.5 rounded bg-[#2B2926] hover:bg-[#3C3A37] border border-[#3C3A37] text-stone-200 font-mono text-[11px] cursor-pointer shrink-0"
+                  >
+                    Disengage
+                  </button>
+                </div>
+              )}
+
+              {forcedCoachOutcome && (
+                <div className="bg-emerald-500/12 border border-emerald-500/35 rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs">
+                  <span className="font-semibold text-emerald-800 dark:text-emerald-200">
+                    {forcedCoachOutcome.message}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => startNewCoachGame()}
+                    className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold cursor-pointer shrink-0"
+                  >
+                    New Game
+                  </button>
+                </div>
+              )}
 
               <ChessBoard
                 fen={coachFen}

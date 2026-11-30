@@ -13,6 +13,7 @@ import {
   Play,
   GraduationCap,
   ShieldAlert,
+  MessageCircle,
 } from 'lucide-react';
 import type { NavSection, UserPrivateProfile, UserProgression } from '../types/chess';
 import { PlayerAvatar } from './PlayerAvatar';
@@ -40,6 +41,7 @@ const NAV_ITEMS: {
   { id: 'play', label: 'Play', icon: Swords, iconColor: 'text-[#81B64C]' },
   { id: 'puzzles', label: 'Puzzles', icon: Puzzle, iconColor: 'text-amber-500' },
   { id: 'coach', label: 'Learn / Coach', icon: GraduationCap, iconColor: 'text-sky-400' },
+  { id: 'chat', label: 'Chat', icon: MessageCircle, iconColor: 'text-emerald-400' },
   { id: 'leaderboard', label: 'Leaderboard', icon: Trophy, iconColor: 'text-yellow-500' },
   { id: 'friends', label: 'Social / Friends', icon: Users, iconColor: 'text-teal-400' },
   { id: 'history', label: 'Archive', icon: History, iconColor: 'text-stone-400' },

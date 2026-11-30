@@ -50,6 +50,7 @@ import { MatchArena } from './components/MatchArena';
 import { PassAndPlayArena, type PassAndPlayOptions } from './components/PassAndPlayArena';
 import { PuzzlesView, type PuzzleMode } from './components/PuzzlesView';
 import { CoachView } from './components/CoachView';
+import { ChatView } from './components/ChatView';
 import { FriendsView } from './components/FriendsView';
 import { LeaderboardView } from './components/LeaderboardView';
 import { MatchHistoryView } from './components/MatchHistoryView';
@@ -59,6 +60,7 @@ import { AdminCommandBox } from './components/AdminCommandBox';
 import { AdminPanelView } from './components/AdminPanelView';
 import { ChessAudioProvider } from './contexts/ChessAudioContext';
 import { playChessSound } from './lib/sound';
+import type { AdminCoachSessionContext } from './lib/adminService';
 
 function ChessArenaApp() {
   const [authReady, setAuthReady] = useState(false);
@@ -104,6 +106,7 @@ function ChessArenaApp() {
     engine: ComputerBot;
   } | null>(null);
   const [currentActiveMatch, setCurrentActiveMatch] = useState<ChessMatch | null>(null);
+  const [coachSession, setCoachSession] = useState<AdminCoachSessionContext | null>(null);
   const [isPromotedAdmin, setIsPromotedAdmin] = useState(false);
 
   const [emailVerifyVersion, setEmailVerifyVersion] = useState(0);
@@ -921,6 +924,19 @@ function ChessArenaApp() {
                   settings={effectiveSettings}
                   localPrefs={localPrefs}
                   progression={progression}
+                  isAdmin={isAdmin}
+                  autopilotState={autopilotState}
+                  onSetAutopilot={setAutopilotState}
+                  onRegisterCoachSession={setCoachSession}
+                />
+              )}
+
+              {activeNav === 'chat' && (
+                <ChatView
+                  user={userProfile}
+                  friends={friends}
+                  onViewProfile={handleViewProfile}
+                  onChallengeFriend={(f) => void handleQuickChallengeFriend(f)}
                 />
               )}
 
@@ -1028,6 +1044,7 @@ function ChessArenaApp() {
             commandContext={{
               activeMatchId,
               activeMatch: currentActiveMatch,
+              coachSession,
               autopilotState,
               onSetAutopilot: setAutopilotState,
             }}

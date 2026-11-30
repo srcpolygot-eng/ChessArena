@@ -34,9 +34,20 @@ import type {
 } from '../types/chess';
 import { AUTOPILOT_ENGINES } from './autopilotEngines';
 
+export interface AdminCoachSessionContext {
+  isActive: boolean;
+  playerColor: 'w' | 'b';
+  label: string;
+  concludeGame: (command: 'checkmate' | 'win' | 'draw' | 'lose') => {
+    result: '1-0' | '0-1' | '1/2-1/2';
+    message: string;
+  } | null;
+}
+
 export interface AdminCommandContext {
   activeMatchId?: string | null;
   activeMatch?: ChessMatch | null;
+  coachSession?: AdminCoachSessionContext | null;
   autopilotState?: {
     enabled: boolean;
     engine: ComputerBot;
@@ -824,7 +835,15 @@ export async function executeAdminCommand(
 
         const currentMatch = await resolveActiveMatchForAdmin(adminUser, context);
         if (!currentMatch || currentMatch.status !== 'active') {
-          throw new Error(`You can only use /${command} when you are currently in an active match.`);
+          if (context?.coachSession?.isActive) {
+            const coachRes = context.coachSession.concludeGame(command);
+            if (coachRes) {
+              context?.onSetAutopilot?.(null);
+              await writeAuditLog({ adminUser, command, rawInput, summary: coachRes.message, ok: true });
+              return { ok: true, command, message: coachRes.message, timestamp };
+            }
+          }
+          throw new Error(`You can only use /${command} when you are currently in an active match or Coach game.`);
         }
 
         const adminIsWhite = currentMatch.whiteId === adminUser.uid;
@@ -1254,9 +1273,11 @@ export async function executeAdminCommand(
         }
 
         const currentMatch = await resolveActiveMatchForAdmin(adminUser, context);
+        const hasActiveMatch = Boolean(currentMatch && currentMatch.status === 'active');
+        const hasActiveCoach = Boolean(context?.coachSession?.isActive);
 
-        if (!currentMatch || currentMatch.status !== 'active') {
-          throw new Error('You can only use /autopilot when you are currently in an active match.');
+        if (!hasActiveMatch && !hasActiveCoach) {
+          throw new Error('You can only use /autopilot when you are currently in an active match or Coach game.');
         }
 
         const sub = (args[0] || '').toLowerCase().trim();
@@ -1293,12 +1314,15 @@ export async function executeAdminCommand(
         }
 
         context?.onSetAutopilot?.({ enabled: true, engine: selectedBot });
+        const targetLabel = hasActiveMatch && currentMatch
+          ? `Match: #${currentMatch.matchId.slice(0, 10)} (${currentMatch.whiteUsername} vs ${currentMatch.blackUsername})`
+          : `Coach Session: ${context?.coachSession?.label || 'Guided Game'}`;
         const message = `🚀 Autopilot ENGAGED with ${selectedBot.name} (${selectedBot.styleLabel || selectedBot.tagline})!`;
         const details = [
           `Engine: ${selectedBot.name} · Rating: ${selectedBot.rating}`,
           `Style: ${selectedBot.styleLabel || 'High precision calculation'}`,
-          `Match: #${currentMatch.matchId.slice(0, 10)} (${currentMatch.whiteUsername} vs ${currentMatch.blackUsername})`,
-          'Admin auto-pilot will calculate and play optimal moves automatically on your turn (human-paced 3s–12s).',
+          targetLabel,
+          'Admin auto-pilot will calculate and play optimal moves automatically on your turn.',
           'Type "/autopilot off" anytime to disengage.',
         ];
 

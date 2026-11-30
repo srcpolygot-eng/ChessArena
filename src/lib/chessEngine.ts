@@ -1,5 +1,6 @@
 import { Chess, type Move, type PieceSymbol } from 'chess.js';
 import { createChessFromInitialFen } from './chess960';
+import { computeH2BestMove } from './minimaxH2Engine';
 import {
   BOT_FLASH_IMAGE,
   BOT_GRANDMASTER_IMAGE,
@@ -66,6 +67,44 @@ export const MINIMAX_H1_ULTRA: ComputerBot = {
   blunderChance: 0,
   responseDelayMs: 45,
   timeBudgetMs: 1100,
+};
+
+export const MINIMAX_H2_FLASH: ComputerBot = {
+  id: 'computer_minimax_h2_flash',
+  difficulty: 'flash',
+  name: 'MiniMax H2 Flash',
+  username: 'MiniMax_H2_Flash',
+  rating: 2480,
+  titleTag: 'IM',
+  badge: 'Next-Gen Fast · H2',
+  styleLabel: 'Native 0x88 Hyper-Fast Tactical Engine',
+  greeting: 'H2 Flash online — native 0x88 speed, sharper tactics. Let’s play!',
+  tagline:
+    'Second-generation H2 Flash powered by a native 0x88 zero-allocation engine with Zobrist hashing, PVS, and tapered evaluation.',
+  avatar: BOT_FLASH_IMAGE,
+  depth: 5,
+  blunderChance: 0,
+  responseDelayMs: 20,
+  timeBudgetMs: 65,
+};
+
+export const MINIMAX_H2_PRO: ComputerBot = {
+  id: 'computer_minimax_h2_pro',
+  difficulty: 'pro',
+  name: 'MiniMax H2 Pro',
+  username: 'MiniMax_H2_Pro',
+  rating: 2820,
+  titleTag: 'GM',
+  badge: 'Next-Gen Pro · H2',
+  styleLabel: 'Native 0x88 Deep PVS Grandmaster',
+  greeting: 'MiniMax H2 Pro ready. Native 0x88 calculation, relentless precision — bring your best opening.',
+  tagline:
+    'Second-generation H2 Pro powerhouse combining native 0x88 search speed with deep Principal Variation Search, Zobrist TT, and ruthless tactical conversion.',
+  avatar: BOT_GRANDMASTER_IMAGE,
+  depth: 7,
+  blunderChance: 0,
+  responseDelayMs: 25,
+  timeBudgetMs: 220,
 };
 
 export const BOT_RECKLESS: ComputerBot = {
@@ -148,6 +187,8 @@ export const COMPUTER_BOTS: ComputerBot[] = [
   MINIMAX_H1_FLASH,
   MINIMAX_H1_PRO,
   MINIMAX_H1_ULTRA,
+  MINIMAX_H2_FLASH,
+  MINIMAX_H2_PRO,
   BOT_RECKLESS,
   BOT_KOMODO_DRAGON,
   BOT_TORCH,
@@ -162,6 +203,9 @@ export const AUTOPILOT_ENGINES: Record<string, ComputerBot> = {
   ultra: MINIMAX_H1_ULTRA,
   h1ultra: MINIMAX_H1_ULTRA,
   h1: MINIMAX_H1_ULTRA,
+  h2flash: MINIMAX_H2_FLASH,
+  h2pro: MINIMAX_H2_PRO,
+  h2: MINIMAX_H2_PRO,
   reckless: BOT_RECKLESS,
   komodo: BOT_KOMODO_DRAGON,
   komododragon: BOT_KOMODO_DRAGON,
@@ -184,26 +228,10 @@ export const UPCOMING_H1_MODELS: UpcomingBotModel[] = [];
 
 export const UPCOMING_H2_MODELS: UpcomingBotModel[] = [
   {
-    id: 'upcoming_minimax_h2_flash',
-    name: 'MiniMax H2 Flash',
-    generation: 'H2',
-    tier: 'Next-Gen Fast Tier · After H1 Ultra',
-    tagline: 'Second-generation lightning engine combining instant move speeds with sharp tactical vision.',
-    avatar: BOT_FLASH_IMAGE,
-  },
-  {
-    id: 'upcoming_minimax_h2_pro',
-    name: 'MiniMax H2 Pro',
-    generation: 'H2',
-    tier: 'Next-Gen Pro Tier · After H1 Ultra',
-    tagline: 'Advanced H2 strategic engine with multi-stage planning, fortress detection, and dynamic sacrifices.',
-    avatar: BOT_NOVICE_IMAGE,
-  },
-  {
     id: 'upcoming_minimax_g2_ultra',
     name: 'MiniMax G2 Ultra',
     generation: 'G2',
-    tier: 'Flagship G2 Grandmaster · After H1 Ultra',
+    tier: 'Flagship G2 Grandmaster · After H2 Pro',
     tagline: 'Apex G2 flagship engineered for super-grandmaster positional mastery and deep tactical calculation.',
     avatar: BOT_GRANDMASTER_IMAGE,
   },
@@ -623,7 +651,7 @@ function getPstValue(
  * - `ultraMode`: adds center/space control, fianchetto bishops, rooks behind passed pawns,
  *   protected passed pawns, king escort in endgames, development tempo, and open-file king danger.
  */
-function evaluateBoard(chess: Chess, proMode = false, ultraMode = false): number {
+function evaluateBoard(chess: Chess, proMode = false, ultraMode = false, h2Mode = false): number {
   const board = chess.board();
   let nonPawnMaterial = 0;
   let whiteMaterial = 0;
@@ -930,6 +958,59 @@ function evaluateBoard(chess: Chess, proMode = false, ultraMode = false): number
     }
   }
 
+  // H2-exclusive: King safety in center, knight outposts, 7th-rank rook pressure, open-file rooks & passed pawn acceleration
+  if (h2Mode) {
+    // Penalize uncastled king stuck in the center when queens are still on the board
+    if (endgameWeight < 0.55) {
+      const centerScale = 1 - endgameWeight;
+      if (whiteKingRow === 7 && (whiteKingCol === 3 || whiteKingCol === 4) && blackQueens > 0) {
+        score -= Math.round(28 * centerScale);
+      }
+      if (blackKingRow === 0 && (blackKingCol === 3 || blackKingCol === 4) && whiteQueens > 0) {
+        score += Math.round(28 * centerScale);
+      }
+    }
+
+    // Rook on open/semi-open files and 7th/2nd rank
+    for (const [rr, rc] of whiteRookPositions) {
+      if (whitePawnsByFile[rc] === 0) {
+        score += blackPawnsByFile[rc] === 0 ? 22 : 12;
+      }
+      if (rr === 1) score += 26;
+    }
+    for (const [rr, rc] of blackRookPositions) {
+      if (blackPawnsByFile[rc] === 0) {
+        score -= whitePawnsByFile[rc] === 0 ? 22 : 12;
+      }
+      if (rr === 6) score -= 26;
+    }
+
+    // Knight outposts on enemy half protected by own pawn
+    for (let r = 2; r <= 5; r++) {
+      for (let c = 1; c <= 6; c++) {
+        const p = board[r][c];
+        if (!p || p.type !== 'n') continue;
+        if (p.color === 'w' && r <= 3) {
+          const leftSup = board[r + 1][c - 1]?.type === 'p' && board[r + 1][c - 1]?.color === 'w';
+          const rightSup = board[r + 1][c + 1]?.type === 'p' && board[r + 1][c + 1]?.color === 'w';
+          if (leftSup || rightSup) score += 20;
+        } else if (p.color === 'b' && r >= 4) {
+          const leftSup = board[r - 1][c - 1]?.type === 'p' && board[r - 1][c - 1]?.color === 'b';
+          const rightSup = board[r - 1][c + 1]?.type === 'p' && board[r - 1][c + 1]?.color === 'b';
+          if (leftSup || rightSup) score -= 20;
+        }
+      }
+    }
+
+    // Extra unstoppable passed-pawn acceleration on 6th/7th rank
+    for (const [pr] of whitePassedPawns) {
+      if (pr <= 2) score += (3 - pr) * Math.round(22 + 26 * endgameWeight);
+    }
+    for (const [pr] of blackPassedPawns) {
+      if (pr >= 5) score -= (pr - 4) * Math.round(22 + 26 * endgameWeight);
+    }
+  }
+
   score += chess.turn() === 'w' ? 8 : -8;
 
   return score;
@@ -948,7 +1029,7 @@ export function evaluatePositionFast(fen: string): { cpWhite: number; mateWhite:
     if (chess.isDraw()) {
       return { cpWhite: 0, mateWhite: null };
     }
-    return { cpWhite: evaluateBoard(chess, true, true), mateWhite: null };
+    return { cpWhite: evaluateBoard(chess, true, true, true), mateWhite: null };
   } catch {
     return { cpWhite: 0, mateWhite: null };
   }
@@ -969,6 +1050,8 @@ interface SearchState {
   aborted: boolean;
   proMode: boolean;
   ultraMode: boolean;
+  h2Mode: boolean;
+  h2ProMode: boolean;
   qMaxDepth: number;
   tt: Map<string, TTEntry>;
   killers: Map<number, [string, string]>;
@@ -1092,6 +1175,43 @@ function recordQuietCutoff(
   }
 }
 
+function orderMovesFast(
+  moves: Move[],
+  ttBestUci?: string,
+  killerPair?: [string, string],
+  history?: Map<string, number>,
+  counterMoveUci?: string
+): Move[] {
+  const n = moves.length;
+  if (n <= 1) return moves;
+  const scored: { move: Move; score: number }[] = new Array(n);
+  for (let i = 0; i < n; i++) {
+    const m = moves[i];
+    const uci = moveToUci(m);
+    let s = 0;
+    if (ttBestUci && uci === ttBestUci) {
+      s = 1000000;
+    } else {
+      if (m.captured) s += 100000 + 10 * PIECE_VALUES[m.captured] - PIECE_VALUES[m.piece];
+      if (m.promotion) s += 90000 + PIECE_VALUES[m.promotion];
+      if (killerPair) {
+        if (uci === killerPair[0]) s += 50000;
+        else if (uci === killerPair[1]) s += 42000;
+      }
+      if (counterMoveUci && uci === counterMoveUci) s += 38000;
+      if (history) {
+        s += history.get(`${m.color}:${uci}`) ?? 0;
+      }
+      if (m.san.includes('+')) s += 3500;
+    }
+    scored[i] = { move: m, score: s };
+  }
+  scored.sort((a, b) => b.score - a.score);
+  const out: Move[] = new Array(n);
+  for (let i = 0; i < n; i++) out[i] = scored[i].move;
+  return out;
+}
+
 function quiescence(
   chess: Chess,
   alpha: number,
@@ -1106,15 +1226,18 @@ function quiescence(
     return 0;
   }
 
-  if (chess.isCheckmate()) {
-    return chess.turn() === 'w' ? -99900 : 99900;
-  }
-  if (chess.isDraw()) {
-    return 0;
+  const inCheck = chess.inCheck();
+
+  if (!search.h2Mode) {
+    if (chess.isCheckmate()) {
+      return chess.turn() === 'w' ? -99900 : 99900;
+    }
+    if (chess.isDraw()) {
+      return 0;
+    }
   }
 
-  const inCheck = chess.inCheck();
-  const standPat = evaluateBoard(chess, search.proMode, search.ultraMode);
+  const standPat = evaluateBoard(chess, search.proMode, search.ultraMode, search.h2Mode);
   if (qDepth <= 0 && !inCheck) return standPat;
 
   if (!inCheck) {
@@ -1130,15 +1253,21 @@ function quiescence(
   }
 
   const allLegal = chess.moves({ verbose: true });
+  if (allLegal.length === 0) {
+    return inCheck ? (chess.turn() === 'w' ? -99900 : 99900) : 0;
+  }
+
+  const sortFn = search.h2Mode ? orderMovesFast : orderMoves;
   const candidates = inCheck
-    ? orderMoves(allLegal)
-    : orderMoves(
+    ? sortFn(allLegal)
+    : sortFn(
         allLegal.filter((m) => {
           if (m.promotion) return true;
           if (!m.captured) return false;
-          // Ultra SEE-lite delta filter: skip hopeless pawn/minor sacrifices into much weaker pieces when far below alpha
-          if (search.ultraMode) {
-            const gain = PIECE_VALUES[m.captured] + 200;
+          // Ultra / H2 SEE-lite delta filter: skip hopeless captures when far below alpha
+          if (search.ultraMode || search.h2Mode) {
+            const margin = search.h2Mode ? 220 : 200;
+            const gain = PIECE_VALUES[m.captured] + margin;
             if (maximizingWhite && standPat + gain < alpha) return false;
             if (!maximizingWhite && standPat - gain > beta) return false;
           }
@@ -1190,17 +1319,20 @@ function minimax(
     return 0;
   }
 
-  if (chess.isCheckmate()) {
-    return chess.turn() === 'w' ? -99999 + ply : 99999 - ply;
-  }
-
-  if (chess.isDraw()) {
+  if (!search.h2Mode) {
+    if (chess.isCheckmate()) {
+      return chess.turn() === 'w' ? -99999 + ply : 99999 - ply;
+    }
+    if (chess.isDraw()) {
+      return 0;
+    }
+  } else if (ply >= 4 && chess.isInsufficientMaterial()) {
     return 0;
   }
 
   const inCheck = chess.inCheck();
-  const maxCheckExtPly = search.ultraMode ? 15 : 10;
-  const effectiveDepth = search.proMode && inCheck && ply < maxCheckExtPly ? depth + 1 : depth;
+  const maxCheckExtPly = search.h2ProMode ? 18 : search.ultraMode || search.h2Mode ? 15 : 10;
+  const effectiveDepth = (search.proMode || search.h2Mode) && inCheck && ply < maxCheckExtPly ? depth + 1 : depth;
 
   if (effectiveDepth <= 0) {
     return quiescence(chess, alpha, beta, maximizingWhite, search.qMaxDepth, search);
@@ -1219,50 +1351,55 @@ function minimax(
     if (alpha >= beta) return ttEntry.score;
   }
 
-  // Ultra Reverse Futility Pruning (Static Null Move) & Null-Move Pruning
+  // Ultra Reverse Futility Pruning & Ultra/H2 Null-Move Pruning
   let staticEval: number | null = null;
-  if (search.ultraMode && !inCheck && !isPvNode && Math.abs(alpha) < 90000 && Math.abs(beta) < 90000) {
-    staticEval = evaluateBoard(chess, true, true);
-
-    // 1. Reverse Futility Pruning at shallow frontier depths
-    if (effectiveDepth <= 2) {
+  if ((search.ultraMode || search.h2Mode) && !inCheck && !isPvNode && Math.abs(alpha) < 90000 && Math.abs(beta) < 90000) {
+    // 1. Reverse Futility Pruning (H1 Ultra only — H2 avoids shallow RFP to prevent hanging pieces)
+    if (!search.h2Mode && effectiveDepth <= 2) {
+      staticEval = evaluateBoard(chess, true, true, false);
       const margin = 115 * effectiveDepth;
       if (maximizingWhite && staticEval - margin >= beta) return staticEval;
       if (!maximizingWhite && staticEval + margin <= alpha) return staticEval;
     }
 
-    // 2. Null-Move Pruning (R = 2 or 3) when side has non-pawn pieces
+    // 2. Null-Move Pruning when side has non-pawn pieces
+    const minNullDepth = search.h2Mode ? 4 : 3;
     if (
       allowNull &&
-      effectiveDepth >= 3 &&
+      effectiveDepth >= minNullDepth &&
       ply > 0 &&
-      ((maximizingWhite && staticEval >= beta) || (!maximizingWhite && staticEval <= alpha)) &&
       hasSideNonPawnMaterial(chess, chess.turn())
     ) {
-      const nullChess = makeNullMoveChess(chess);
-      if (nullChess) {
-        const R = effectiveDepth >= 6 ? 3 : 2;
-        const nullScore = maximizingWhite
-          ? minimax(nullChess, effectiveDepth - 1 - R, ply + 1, beta - 1, beta, false, search, false)
-          : minimax(nullChess, effectiveDepth - 1 - R, ply + 1, alpha, alpha + 1, true, search, false);
-        if (search.aborted) return 0;
-        if (maximizingWhite && nullScore >= beta && nullScore < 90000) return beta;
-        if (!maximizingWhite && nullScore <= alpha && nullScore > -90000) return alpha;
+      if (staticEval === null) staticEval = evaluateBoard(chess, true, true, search.h2Mode);
+      if ((maximizingWhite && staticEval >= beta) || (!maximizingWhite && staticEval <= alpha)) {
+        const nullChess = makeNullMoveChess(chess);
+        if (nullChess) {
+          const R = effectiveDepth >= 6 ? 3 : 2;
+          const nullScore = maximizingWhite
+            ? minimax(nullChess, effectiveDepth - 1 - R, ply + 1, beta - 1, beta, false, search, false)
+            : minimax(nullChess, effectiveDepth - 1 - R, ply + 1, alpha, alpha + 1, true, search, false);
+          if (search.aborted) return 0;
+          if (maximizingWhite && nullScore >= beta && nullScore < 90000) return beta;
+          if (!maximizingWhite && nullScore <= alpha && nullScore > -90000) return alpha;
+        }
       }
     }
   }
 
-  const counterMove = search.ultraMode && prevMoveUci ? search.countermoves.get(prevMoveUci) : undefined;
-  const moves = orderMoves(
-    chess.moves({ verbose: true }),
+  const rawMoves = chess.moves({ verbose: true });
+  if (rawMoves.length === 0) {
+    return inCheck ? (chess.turn() === 'w' ? -99999 + ply : 99999 - ply) : 0;
+  }
+
+  const counterMove = (search.ultraMode || search.h2Mode) && prevMoveUci ? search.countermoves.get(prevMoveUci) : undefined;
+  const sortFn = search.h2Mode ? orderMovesFast : orderMoves;
+  const moves = sortFn(
+    rawMoves,
     ttEntry?.bestMoveUci,
     search.killers.get(ply),
-    search.proMode ? search.history : undefined,
+    search.proMode || search.h2Mode ? search.history : undefined,
     counterMove
   );
-  if (moves.length === 0) {
-    return 0;
-  }
 
   let bestMoveUci = moveToUci(moves[0]);
   let bestScore = maximizingWhite ? -Infinity : Infinity;
@@ -1273,19 +1410,19 @@ function minimax(
   if (maximizingWhite) {
     for (const move of moves) {
       const uci = moveToUci(move);
+      const isQuietCandidate = !move.captured && !move.promotion && !move.san.includes('+');
 
-      // Ultra futility pruning on late quiet frontier moves
+      // H1 Ultra futility pruning on late quiet frontier moves (skipped in H2 for tactical accuracy)
       if (
         search.ultraMode &&
+        !search.h2Mode &&
         effectiveDepth === 1 &&
         !inCheck &&
         !isPvNode &&
         moveIndex >= 4 &&
-        !move.captured &&
-        !move.promotion &&
-        !move.san.includes('+')
+        isQuietCandidate
       ) {
-        if (staticEval === null) staticEval = evaluateBoard(chess, true, true);
+        if (staticEval === null) staticEval = evaluateBoard(chess, true, true, false);
         if (staticEval + 165 <= alpha) {
           moveIndex++;
           continue;
@@ -1297,16 +1434,22 @@ function minimax(
       const isQuiet = !move.captured && !move.promotion && !inCheck && !givesCheck;
       if (isQuiet) quietTried.push(uci);
 
-      // Ultra 7th-rank passed pawn push extension
+      // Ultra / H2 7th-rank passed pawn push extension
       const pawnPushExt =
-        search.ultraMode && move.piece === 'p' && move.to[1] === '7' && ply < 10 ? 1 : 0;
+        (search.ultraMode || search.h2Mode) && move.piece === 'p' && move.to[1] === '7' && ply < 12 ? 1 : 0;
       const nextDepth = effectiveDepth - 1 + pawnPushExt;
 
       let evaluation: number;
-      if (search.proMode && moveIndex > 0) {
+      if ((search.proMode || search.h2Mode) && moveIndex > 0) {
         let reduction = 0;
-        if (effectiveDepth >= 3 && moveIndex >= 3 && isQuiet) {
-          reduction = search.ultraMode && effectiveDepth >= 5 && moveIndex >= 8 ? 2 : 1;
+        if (isQuiet) {
+          if (search.h2Mode) {
+            if (effectiveDepth >= 4 && moveIndex >= 5) {
+              reduction = !isPvNode && effectiveDepth >= 6 && moveIndex >= 12 ? 2 : 1;
+            }
+          } else if (effectiveDepth >= 3 && moveIndex >= 3) {
+            reduction = search.ultraMode && effectiveDepth >= 5 && moveIndex >= 8 ? 2 : 1;
+          }
         }
         evaluation = minimax(
           chess,
@@ -1345,18 +1488,18 @@ function minimax(
   } else {
     for (const move of moves) {
       const uci = moveToUci(move);
+      const isQuietCandidate = !move.captured && !move.promotion && !move.san.includes('+');
 
       if (
         search.ultraMode &&
+        !search.h2Mode &&
         effectiveDepth === 1 &&
         !inCheck &&
         !isPvNode &&
         moveIndex >= 4 &&
-        !move.captured &&
-        !move.promotion &&
-        !move.san.includes('+')
+        isQuietCandidate
       ) {
-        if (staticEval === null) staticEval = evaluateBoard(chess, true, true);
+        if (staticEval === null) staticEval = evaluateBoard(chess, true, true, false);
         if (staticEval - 165 >= beta) {
           moveIndex++;
           continue;
@@ -1369,14 +1512,20 @@ function minimax(
       if (isQuiet) quietTried.push(uci);
 
       const pawnPushExt =
-        search.ultraMode && move.piece === 'p' && move.to[1] === '2' && ply < 10 ? 1 : 0;
+        (search.ultraMode || search.h2Mode) && move.piece === 'p' && move.to[1] === '2' && ply < 12 ? 1 : 0;
       const nextDepth = effectiveDepth - 1 + pawnPushExt;
 
       let evaluation: number;
-      if (search.proMode && moveIndex > 0) {
+      if ((search.proMode || search.h2Mode) && moveIndex > 0) {
         let reduction = 0;
-        if (effectiveDepth >= 3 && moveIndex >= 3 && isQuiet) {
-          reduction = search.ultraMode && effectiveDepth >= 5 && moveIndex >= 8 ? 2 : 1;
+        if (isQuiet) {
+          if (search.h2Mode) {
+            if (effectiveDepth >= 4 && moveIndex >= 5) {
+              reduction = !isPvNode && effectiveDepth >= 6 && moveIndex >= 12 ? 2 : 1;
+            }
+          } else if (effectiveDepth >= 3 && moveIndex >= 3) {
+            reduction = search.ultraMode && effectiveDepth >= 5 && moveIndex >= 8 ? 2 : 1;
+          }
         }
         evaluation = minimax(
           chess,
@@ -1414,7 +1563,7 @@ function minimax(
     }
   }
 
-  const maxTtSize = search.ultraMode ? 120000 : search.proMode ? 65000 : 24000;
+  const maxTtSize = search.h2ProMode ? 180000 : search.ultraMode || search.h2Mode ? 120000 : search.proMode ? 65000 : 24000;
   if (search.tt.size < maxTtSize) {
     let flag: TTFlag = 'EXACT';
     if (bestScore <= alphaOrig) flag = 'UPPER';
@@ -1434,7 +1583,12 @@ export function computeBestBotMove(
   const rootMoves = orderMoves(chess.moves({ verbose: true }));
   if (rootMoves.length === 0) return null;
 
-  const ultraMode = bot.difficulty === 'ultra';
+  const h2Mode =
+    bot.id === MINIMAX_H2_FLASH.id ||
+    bot.id === MINIMAX_H2_PRO.id ||
+    bot.id.includes('_h2_');
+  const h2ProMode = bot.id === MINIMAX_H2_PRO.id || bot.id.includes('_h2_pro');
+  const ultraMode = bot.difficulty === 'ultra' || h2Mode;
   const proMode = bot.difficulty === 'pro' || ultraMode;
 
   if (bot.blunderChance === 0) {
@@ -1444,17 +1598,38 @@ export function computeBestBotMove(
     }
   }
 
+  // Native 0x88 second-generation H2 engine (50x-150x faster NPS than chess.js search)
+  if (h2Mode && bot.blunderChance === 0) {
+    const h2Move = computeH2BestMove(fen, {
+      maxDepth: h2ProMode ? Math.max(6, bot.depth) : Math.max(4, bot.depth),
+      timeBudgetMs: bot.timeBudgetMs && bot.timeBudgetMs > 0 ? bot.timeBudgetMs : h2ProMode ? 220 : 65,
+      evalNoise: h2ProMode ? 6 : 30,
+      priorPositionKeys,
+    });
+    if (h2Move) {
+      const legalMatch = rootMoves.find(
+        (m) =>
+          m.from === h2Move.from &&
+          m.to === h2Move.to &&
+          (!h2Move.promotion || m.promotion === h2Move.promotion)
+      );
+      if (legalMatch) {
+        return { from: legalMatch.from, to: legalMatch.to, promotion: legalMatch.promotion };
+      }
+    }
+  }
+
   if (bot.blunderChance > 0 && Math.random() < bot.blunderChance) {
     const randomMove = rootMoves[Math.floor(Math.random() * rootMoves.length)];
     return { from: randomMove.from, to: randomMove.to, promotion: randomMove.promotion };
   }
 
   const maximizingWhite = chess.turn() === 'w';
-  const defaultBudget = ultraMode ? 1100 : proMode ? 520 : 85;
+  const defaultBudget = h2ProMode ? 650 : h2Mode ? 140 : ultraMode ? 1100 : proMode ? 520 : 85;
   const timeBudgetMs = bot.timeBudgetMs && bot.timeBudgetMs > 0 ? bot.timeBudgetMs : defaultBudget;
   const maxDepth = Math.max(1, bot.depth);
 
-  // Build repetition lookup so Ultra avoids accidental draw by repetition when winning
+  // Build repetition lookup so Ultra/H2 avoid accidental draw by repetition when winning
   const seenCounts = new Map<string, number>();
   if (priorPositionKeys) {
     for (const k of priorPositionKeys) {
@@ -1477,19 +1652,22 @@ export function computeBestBotMove(
     if (currentDepth > 1 && performance.now() >= deadline) break;
 
     const runRootWindow = (winAlpha: number, winBeta: number) => {
-      const ordered = orderMoves(
+      const sortFn = h2Mode ? orderMovesFast : orderMoves;
+      const ordered = sortFn(
         [...rootMoves],
         moveToUci(bestMove),
         undefined,
         proMode ? history : undefined
       );
       const search: SearchState = {
-        deadline: currentDepth === 1 ? start + Math.max(timeBudgetMs, 500) : deadline,
+        deadline: currentDepth === 1 ? start + Math.max(timeBudgetMs, h2Mode && !h2ProMode ? 240 : 500) : deadline,
         nodes: 0,
         aborted: false,
         proMode,
         ultraMode,
-        qMaxDepth: ultraMode ? 8 : proMode ? 5 : 3,
+        h2Mode,
+        h2ProMode,
+        qMaxDepth: h2ProMode ? 7 : h2Mode ? 4 : ultraMode ? 8 : proMode ? 5 : 3,
         tt,
         killers,
         history,
@@ -1528,9 +1706,10 @@ export function computeBestBotMove(
           score = minimax(chess, currentDepth - 1, 1, alpha, beta, !maximizingWhite, search, true, uci);
         }
 
-        // Ultra contempt: discourage repeating positions early when holding an advantage
-        if (!search.aborted && ultraMode && repCount >= 1 && Math.abs(score) < 90000) {
-          score += maximizingWhite ? -28 : 28;
+        // Ultra / H2 contempt: discourage repeating positions early when holding an advantage
+        if (!search.aborted && (ultraMode || h2Mode) && repCount >= 1 && Math.abs(score) < 90000) {
+          const contempt = h2Mode ? 36 : 28;
+          score += maximizingWhite ? -contempt : contempt;
         }
 
         chess.undo();
@@ -1556,8 +1735,8 @@ export function computeBestBotMove(
       return { aborted: search.aborted, iterBestMove, iterBestScore };
     };
 
-    if (ultraMode && currentDepth >= 4 && Math.abs(prevIterScore) < 90000) {
-      let delta = 45;
+    if ((ultraMode || h2Mode) && currentDepth >= 4 && Math.abs(prevIterScore) < 90000) {
+      let delta = h2ProMode ? 35 : 45;
       let winAlpha = prevIterScore - delta;
       let winBeta = prevIterScore + delta;
       let res = runRootWindow(winAlpha, winBeta);

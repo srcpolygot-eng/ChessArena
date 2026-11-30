@@ -133,6 +133,44 @@ export const BOT_STOCKFISH: ComputerBot = {
   timeBudgetMs: 1000,
 };
 
+export const AUTOPILOT_MINIMAX_H2_FLASH: ComputerBot = {
+  id: 'computer_minimax_h2_flash',
+  difficulty: 'flash',
+  name: 'MiniMax H2 Flash',
+  username: 'MiniMax_H2_Flash',
+  rating: 2480,
+  titleTag: 'IM',
+  badge: 'Next-Gen Fast · H2',
+  styleLabel: 'Hyper-Fast H2 Tactical Engine',
+  greeting: 'H2 Flash online — twice the speed, sharper tactics. Let’s play!',
+  tagline:
+    'Second-generation H2 Flash engine with single-pass move generation, razoring, late-move pruning, and enhanced positional evaluation.',
+  avatar: '/bot_avatar_flash.jpg',
+  depth: 5,
+  blunderChance: 0,
+  responseDelayMs: 20,
+  timeBudgetMs: 65,
+};
+
+export const AUTOPILOT_MINIMAX_H2_PRO: ComputerBot = {
+  id: 'computer_minimax_h2_pro',
+  difficulty: 'pro',
+  name: 'MiniMax H2 Pro',
+  username: 'MiniMax_H2_Pro',
+  rating: 2820,
+  titleTag: 'GM',
+  badge: 'Next-Gen Pro · H2',
+  styleLabel: 'Native 0x88 Deep PVS Grandmaster',
+  greeting: 'MiniMax H2 Pro ready. Native 0x88 calculation, relentless precision — bring your best opening.',
+  tagline:
+    'Second-generation H2 Pro powerhouse combining native 0x88 search speed with deep Principal Variation Search, Zobrist TT, and ruthless tactical conversion.',
+  avatar: '/bot_avatar_grandmaster.jpg',
+  depth: 7,
+  blunderChance: 0,
+  responseDelayMs: 25,
+  timeBudgetMs: 220,
+};
+
 export const AUTOPILOT_ENGINES: Record<string, ComputerBot> = {
   flash: AUTOPILOT_MINIMAX_H1_FLASH,
   h1flash: AUTOPILOT_MINIMAX_H1_FLASH,
@@ -141,6 +179,9 @@ export const AUTOPILOT_ENGINES: Record<string, ComputerBot> = {
   ultra: AUTOPILOT_MINIMAX_H1_ULTRA,
   h1ultra: AUTOPILOT_MINIMAX_H1_ULTRA,
   h1: AUTOPILOT_MINIMAX_H1_ULTRA,
+  h2flash: AUTOPILOT_MINIMAX_H2_FLASH,
+  h2pro: AUTOPILOT_MINIMAX_H2_PRO,
+  h2: AUTOPILOT_MINIMAX_H2_PRO,
   reckless: BOT_RECKLESS,
   komodo: BOT_KOMODO_DRAGON,
   komododragon: BOT_KOMODO_DRAGON,

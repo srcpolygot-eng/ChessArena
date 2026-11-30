@@ -16,6 +16,8 @@ import {
   MessageSquare,
   Minimize2,
   RotateCcw,
+  Send,
+  Smile,
   Volume2,
   VolumeX,
   AlertCircle,
@@ -67,12 +69,20 @@ import {
   declineDraw,
   offerDraw,
   resignMatch,
+  sendMatchChatMessage,
   sendMatchHeartbeat,
+  subscribeMatchChat,
   submitValidatedMove,
 } from '../lib/firestoreService';
+import {
+  PLAYER_EMOJI_GROUPS,
+  QUICK_CHAT_PHRASES,
+  QUICK_PLAYER_EMOJIS,
+} from '../lib/chatEmojis';
 import { useChessAudio } from '../contexts/ChessAudioContext';
 import {
   DEFAULT_LOCAL_PLAY_PREFERENCES,
+  type ChatMessage,
   type ChessMatch,
   type ComputerBot,
   type LocalPlayPreferences,
@@ -184,8 +194,69 @@ export const MatchArena: React.FC<MatchArenaProps> = ({
   const [analysisError, setAnalysisError] = useState<string | null>(null);
   const [showAnalysis, setShowAnalysis] = useState(false);
 
+  // Player-to-Player Match Chat state (human opponents only — never shown for bots)
+  const [consoleTab, setConsoleTab] = useState<'moves' | 'chat'>('moves');
+  const [matchMessages, setMatchMessages] = useState<ChatMessage[]>([]);
+  const [chatInput, setChatInput] = useState('');
+  const [sendingChat, setSendingChat] = useState(false);
+  const [showEmojiPicker, setShowEmojiPicker] = useState(false);
+  const [unreadChatCount, setUnreadChatCount] = useState(0);
+  const chatEndRef = useRef<HTMLDivElement | null>(null);
+  const prevMatchMsgCountRef = useRef<number>(0);
+
   const { playSound, playMoveFromSan, playGameResult } = useChessAudio();
   const arenaContainerRef = useRef<HTMLDivElement | null>(null);
+
+  const isHumanMatch = Boolean(match && match.mode !== 'computer');
+
+  useEffect(() => {
+    if (!isHumanMatch || !match?.matchId) {
+      setMatchMessages([]);
+      setUnreadChatCount(0);
+      prevMatchMsgCountRef.current = 0;
+      return;
+    }
+
+    const unsub = subscribeMatchChat(match.matchId, (items) => {
+      const prevLen = prevMatchMsgCountRef.current;
+      if (prevLen > 0 && items.length > prevLen) {
+        const newest = items[items.length - 1];
+        if (newest && newest.senderId !== user.uid) {
+          playSound('notify');
+          if (consoleTab !== 'chat') {
+            setUnreadChatCount((c) => c + (items.length - prevLen));
+          }
+        }
+      }
+      prevMatchMsgCountRef.current = items.length;
+      setMatchMessages(items);
+    });
+
+    return () => unsub();
+  }, [isHumanMatch, match?.matchId, user.uid, playSound, consoleTab]);
+
+  useEffect(() => {
+    if (consoleTab === 'chat') {
+      setUnreadChatCount(0);
+      chatEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    }
+  }, [consoleTab, matchMessages.length]);
+
+  const handleSendMatchChat = async (overrideText?: string, emojiTag?: string) => {
+    if (!isHumanMatch || !match?.matchId || sendingChat) return;
+    const text = (overrideText ?? chatInput).trim();
+    if (!text) return;
+    setSendingChat(true);
+    try {
+      await sendMatchChatMessage(match.matchId, user, text, emojiTag);
+      if (!overrideText) setChatInput('');
+      setShowEmojiPicker(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to send chat message.');
+    } finally {
+      setSendingChat(false);
+    }
+  };
 
   const toggleMaximize = useCallback(() => {
     setIsMaximized((prev) => {
@@ -1145,7 +1216,7 @@ export const MatchArena: React.FC<MatchArenaProps> = ({
               <span className="font-mono font-bold text-[#81B64C]">Room {match.roomCode}</span>
             </>
           )}
-          {match.mode === 'computer' && (
+          {match.mode === 'computer' ? (
             <button
               type="button"
               onClick={() => setShowBotChat((v) => !v)}
@@ -1158,6 +1229,25 @@ export const MatchArena: React.FC<MatchArenaProps> = ({
             >
               <MessageSquare className="w-3.5 h-3.5 text-[#81B64C]" />
               Bot Chat
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setConsoleTab((t) => (t === 'chat' ? 'moves' : 'chat'))}
+              className={`px-2.5 py-1 rounded-md text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                consoleTab === 'chat'
+                  ? 'bg-[#81B64C]/20 text-slate-900 dark:text-[#D5E8C0]'
+                  : 'bg-stone-200/80 dark:bg-[#262421] text-stone-600 dark:text-[#9E9C98]'
+              }`}
+              title="Toggle Player Chat & Emojis"
+            >
+              <MessageSquare className="w-3.5 h-3.5 text-[#81B64C]" />
+              Chat
+              {unreadChatCount > 0 && (
+                <span className="px-1.5 py-0.2 rounded-full bg-[#81B64C] text-white text-[10px] font-mono">
+                  {unreadChatCount}
+                </span>
+              )}
             </button>
           )}
           {canUseEvalBar && (
@@ -1644,7 +1734,186 @@ export const MatchArena: React.FC<MatchArenaProps> = ({
               </div>
             )}
 
-            {/* Chess.com Zebra-Striped Figurine Algebraic Notation Move List */}
+            {/* Player-to-Player Console Tabs (Moves | Chat) — Human matches only */}
+            {isHumanMatch && (
+              <div className="grid grid-cols-2 border-b border-[#DFDDD8] dark:border-[#353330] bg-stone-50 dark:bg-[#1F1E1B]">
+                <button
+                  type="button"
+                  onClick={() => setConsoleTab('moves')}
+                  className={`py-2 text-xs font-bold transition-colors cursor-pointer ${
+                    consoleTab === 'moves'
+                      ? 'text-[#81B64C] border-b-2 border-[#81B64C] bg-white dark:bg-[#262421]'
+                      : 'text-stone-500 dark:text-[#9E9C98] hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  Moves
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConsoleTab('chat')}
+                  className={`py-2 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                    consoleTab === 'chat'
+                      ? 'text-[#81B64C] border-b-2 border-[#81B64C] bg-white dark:bg-[#262421]'
+                      : 'text-stone-500 dark:text-[#9E9C98] hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  <MessageSquare className="w-3.5 h-3.5" />
+                  <span>Chat</span>
+                  {unreadChatCount > 0 && (
+                    <span className="px-1.5 py-0.2 rounded-full bg-[#81B64C] text-white text-[10px] font-mono">
+                      {unreadChatCount}
+                    </span>
+                  )}
+                </button>
+              </div>
+            )}
+
+            {isHumanMatch && consoleTab === 'chat' ? (
+              <div className="flex flex-col min-h-[320px] max-h-[430px]">
+                {/* Messages Feed */}
+                <div className="flex-1 p-3 space-y-2.5 overflow-y-auto bg-stone-50/40 dark:bg-[#1B1A17]">
+                  {matchMessages.length === 0 ? (
+                    <div className="h-full min-h-[160px] flex flex-col items-center justify-center text-center text-xs text-stone-400 dark:text-[#8B8985] px-4 space-y-1">
+                      <MessageSquare className="w-6 h-6 opacity-40" />
+                      <p className="font-semibold">Player Chat</p>
+                      <p>Send a message or emoji reaction to your opponent!</p>
+                    </div>
+                  ) : (
+                    matchMessages.map((msg) => {
+                      const isMe = msg.senderId === user.uid;
+                      const isPureEmoji = Boolean(msg.emoji && msg.text === msg.emoji);
+                      return (
+                        <div
+                          key={msg.id}
+                          className={`flex flex-col ${isMe ? 'items-end' : 'items-start'} space-y-0.5`}
+                        >
+                          <span className="text-[10px] font-bold text-stone-400 dark:text-[#8B8985] px-1">
+                            {isMe ? 'You' : msg.senderDisplayName}
+                          </span>
+                          <div
+                            className={`max-w-[85%] px-2.5 py-1.5 rounded-xl break-words ${
+                              isPureEmoji
+                                ? 'text-2xl bg-transparent px-1 py-0'
+                                : isMe
+                                ? 'bg-[#81B64C] text-white text-xs rounded-br-sm'
+                                : 'bg-white dark:bg-[#2B2926] border border-[#DFDDD8] dark:border-[#3C3A37] text-slate-800 dark:text-[#EEEDEB] text-xs rounded-bl-sm'
+                            }`}
+                          >
+                            {msg.text}
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                  <div ref={chatEndRef} />
+                </div>
+
+                {/* Quick Emojis Bar (Other Players Only) */}
+                <div className="px-2.5 py-1.5 bg-stone-50 dark:bg-[#211F1C] border-t border-[#DFDDD8] dark:border-[#353330] flex items-center gap-1 overflow-x-auto">
+                  {QUICK_PLAYER_EMOJIS.map((item) => (
+                    <button
+                      key={item.emoji}
+                      type="button"
+                      disabled={sendingChat}
+                      onClick={() => void handleSendMatchChat(item.emoji, item.emoji)}
+                      title={`Send ${item.label}`}
+                      className="px-1.5 py-0.5 rounded bg-white dark:bg-[#2B2926] hover:bg-[#81B64C]/20 border border-[#DFDDD8] dark:border-[#3C3A37] text-sm cursor-pointer shrink-0 transition-transform hover:scale-110"
+                    >
+                      {item.emoji}
+                    </button>
+                  ))}
+                  {QUICK_CHAT_PHRASES.slice(0, 2).map((phrase) => (
+                    <button
+                      key={phrase}
+                      type="button"
+                      disabled={sendingChat}
+                      onClick={() => void handleSendMatchChat(phrase)}
+                      className="px-2 py-0.5 rounded bg-white dark:bg-[#2B2926] hover:bg-[#81B64C]/15 border border-[#DFDDD8] dark:border-[#3C3A37] text-[10px] font-semibold text-stone-700 dark:text-[#D7D5D0] whitespace-nowrap cursor-pointer shrink-0"
+                    >
+                      {phrase}
+                    </button>
+                  ))}
+                </div>
+
+                {/* Chat Input + Expandable Emoji Picker */}
+                <div className="relative p-2.5 bg-white dark:bg-[#262421] border-t border-[#DFDDD8] dark:border-[#353330]">
+                  {showEmojiPicker && (
+                    <div className="absolute left-2 right-2 bottom-full mb-1.5 p-2.5 rounded-xl bg-white dark:bg-[#1F1E1B] border border-[#DFDDD8] dark:border-[#3C3A37] shadow-2xl z-20 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-stone-500 dark:text-[#9E9C98]">
+                          Player Emojis
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setShowEmojiPicker(false)}
+                          className="p-0.5 text-stone-400 hover:text-white cursor-pointer"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </div>
+                      {PLAYER_EMOJI_GROUPS.map((group) => (
+                        <div key={group.title} className="space-y-1">
+                          <p className="text-[10px] font-bold text-stone-400 dark:text-[#8B8985]">
+                            {group.title}
+                          </p>
+                          <div className="flex flex-wrap gap-1">
+                            {group.emojis.map((emoji) => (
+                              <button
+                                key={emoji}
+                                type="button"
+                                onClick={() => setChatInput((prev) => `${prev}${emoji}`)}
+                                className="w-7 h-7 rounded hover:bg-stone-100 dark:hover:bg-[#312F2C] text-base flex items-center justify-center cursor-pointer"
+                              >
+                                {emoji}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      void handleSendMatchChat();
+                    }}
+                    className="flex items-center gap-1.5"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setShowEmojiPicker((v) => !v)}
+                      title="Open emoji menu"
+                      aria-label="Open emoji menu"
+                      className={`p-1.5 rounded-lg border transition-colors cursor-pointer shrink-0 ${
+                        showEmojiPicker
+                          ? 'bg-[#81B64C]/20 border-[#81B64C]/50 text-[#81B64C]'
+                          : 'bg-stone-100 dark:bg-[#1F1E1B] border-[#DFDDD8] dark:border-[#3C3A37] text-stone-500 dark:text-[#9E9C98]'
+                      }`}
+                    >
+                      <Smile className="w-4 h-4" />
+                    </button>
+                    <input
+                      type="text"
+                      value={chatInput}
+                      onChange={(e) => setChatInput(e.target.value)}
+                      maxLength={400}
+                      placeholder="Message opponent..."
+                      className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-stone-100 dark:bg-[#1F1E1B] border border-[#DFDDD8] dark:border-[#3C3A37] text-xs text-slate-900 dark:text-white placeholder-stone-400 dark:placeholder-[#787570] focus:outline-none focus:border-[#81B64C]"
+                    />
+                    <button
+                      type="submit"
+                      disabled={sendingChat || !chatInput.trim()}
+                      className="p-1.5 rounded-lg btn-chess-primary cursor-pointer shrink-0 disabled:opacity-45"
+                      aria-label="Send message"
+                    >
+                      <Send className="w-3.5 h-3.5" />
+                    </button>
+                  </form>
+                </div>
+              </div>
+            ) : (
+            /* Chess.com Zebra-Striped Figurine Algebraic Notation Move List */
             <div ref={moveListRef} className="flex-1 min-h-[260px] max-h-[380px] overflow-y-auto">
               {movePairs.length === 0 ? (
                 <div className="h-full min-h-[220px] flex items-center justify-center text-xs text-stone-400 dark:text-[#8B8985] px-4 text-center">
@@ -1702,6 +1971,7 @@ export const MatchArena: React.FC<MatchArenaProps> = ({
                 </div>
               )}
             </div>
+            )}
 
             {/* Chess.com Replay Scrubber & Utility Bar */}
             <div className="px-3 py-2 border-t border-[#DFDDD8] dark:border-[#353330] flex items-center justify-between gap-1 bg-stone-50 dark:bg-[#1F1E1B]">

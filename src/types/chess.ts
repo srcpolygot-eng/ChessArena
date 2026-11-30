@@ -23,6 +23,7 @@ export type NavSection =
   | 'play'
   | 'puzzles'
   | 'coach'
+  | 'chat'
   | 'friends'
   | 'leaderboard'
   | 'history'
@@ -144,6 +145,17 @@ export interface GlobalAnnouncement {
   authorUsername: string;
   updatedAt: Timestamp | null;
   createdAt?: Timestamp | null;
+}
+
+export interface ChatMessage {
+  id: string;
+  senderId: string;
+  senderUsername: string;
+  senderDisplayName: string;
+  senderPhotoURL: string;
+  text: string;
+  emoji?: string;
+  createdAt: Timestamp | null;
 }
 
 export interface FriendRequest {

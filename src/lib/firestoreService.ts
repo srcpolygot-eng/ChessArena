@@ -5,6 +5,7 @@ import {
   getDoc,
   getDocs,
   limit,
+  onSnapshot,
   orderBy,
   query,
   runTransaction,
@@ -13,6 +14,7 @@ import {
   updateDoc,
   where,
   writeBatch,
+  type Unsubscribe,
 } from 'firebase/firestore';
 import { Chess } from 'chess.js';
 import { db, handleFirestoreError, OperationType } from './firebase';
@@ -22,6 +24,7 @@ import { computeNextRewardClaim, getLocalDateKey, getYesterdayDateKey } from './
 import { sanitizePhotoURL } from './avatarUpload';
 import {
   DEFAULT_USER_SETTINGS,
+  type ChatMessage,
   type ChessMatch,
   type ComputerBot,
   type MatchMode,
@@ -1434,4 +1437,113 @@ export async function fetchPlayerCompletedMatches(uid: string): Promise<ChessMat
       return [];
     }
   }
+}
+
+// ============================================================================
+// PLAYER-TO-PLAYER CHAT (MATCH CHAT + GLOBAL LOBBY & FRIEND DMs)
+// ============================================================================
+
+export function getDirectChatRoomId(uidA: string, uidB: string): string {
+  const [first, second] = [uidA, uidB].sort();
+  return `dm_${first}_${second}`;
+}
+
+function makeChatMessageId(uid: string): string {
+  return `msg_${Date.now()}_${uid.slice(0, 8)}_${Math.random().toString(36).slice(2, 7)}`;
+}
+
+export function subscribeMatchChat(
+  matchId: string,
+  onMessages: (messages: ChatMessage[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const q = query(
+    collection(db, 'matches', matchId, 'messages'),
+    orderBy('createdAt', 'asc'),
+    limit(120)
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      const items: ChatMessage[] = snap.docs.map((d) => ({
+        ...(d.data() as Omit<ChatMessage, 'id'>),
+        id: d.id,
+      }));
+      onMessages(items);
+    },
+    (err) => {
+      onError?.(err);
+    }
+  );
+}
+
+export async function sendMatchChatMessage(
+  matchId: string,
+  sender: UserPrivateProfile,
+  rawText: string,
+  emoji?: string
+): Promise<void> {
+  const text = rawText.trim().slice(0, 400);
+  if (!text) return;
+  const msgId = makeChatMessageId(sender.uid);
+  const payload: Record<string, unknown> = {
+    senderId: sender.uid,
+    senderUsername: sender.username.slice(0, 32),
+    senderDisplayName: (sender.displayName || sender.username).slice(0, 40),
+    senderPhotoURL: sanitizePhotoURL(sender.photoURL),
+    text,
+    createdAt: serverTimestamp(),
+  };
+  if (emoji && emoji.trim().length > 0) {
+    payload.emoji = emoji.trim().slice(0, 16);
+  }
+  await setDoc(doc(db, 'matches', matchId, 'messages', msgId), payload);
+}
+
+export function subscribeChatRoom(
+  roomId: string,
+  onMessages: (messages: ChatMessage[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const q = query(
+    collection(db, 'chatRooms', roomId, 'messages'),
+    orderBy('createdAt', 'asc'),
+    limit(120)
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      const items: ChatMessage[] = snap.docs.map((d) => ({
+        ...(d.data() as Omit<ChatMessage, 'id'>),
+        id: d.id,
+      }));
+      onMessages(items);
+    },
+    (err) => {
+      onError?.(err);
+    }
+  );
+}
+
+export async function sendChatRoomMessage(
+  roomId: string,
+  sender: UserPrivateProfile,
+  rawText: string,
+  emoji?: string
+): Promise<void> {
+  const text = rawText.trim().slice(0, 400);
+  if (!text) return;
+  const msgId = makeChatMessageId(sender.uid);
+  const payload: Record<string, unknown> = {
+    senderId: sender.uid,
+    senderUsername: sender.username.slice(0, 32),
+    senderDisplayName: (sender.displayName || sender.username).slice(0, 40),
+    senderPhotoURL: sanitizePhotoURL(sender.photoURL),
+    text,
+    createdAt: serverTimestamp(),
+  };
+  if (emoji && emoji.trim().length > 0) {
+    payload.emoji = emoji.trim().slice(0, 16);
+  }
+  await setDoc(doc(db, 'chatRooms', roomId, 'messages', msgId), payload);
 }
