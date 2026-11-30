@@ -22,7 +22,7 @@ import {
   UserX,
   Zap,
 } from 'lucide-react';
-import { isAdminAccount } from '../lib/admin';
+import { getAdminRole, isAdminAccount } from '../lib/admin';
 import {
   banPlayer,
   executeAdminCommand,
@@ -81,6 +81,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
   onOpenCommandPalette,
   onToast,
 }) => {
+  const adminRole = getAdminRole(firebaseUser, userProfile, isAdmin);
   const authorized = isAdminAccount(firebaseUser, userProfile, isAdmin);
 
   const adminActor: AdminActor = useMemo(
@@ -89,8 +90,9 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
       email: firebaseUser?.email || userProfile.email,
       username: userProfile.username || 'alex',
       isAdmin: authorized,
+      role: adminRole,
     }),
-    [userProfile.uid, userProfile.email, userProfile.username, firebaseUser?.email, authorized]
+    [userProfile.uid, userProfile.email, userProfile.username, firebaseUser?.email, authorized, adminRole]
   );
 
   const [activeTab, setActiveTab] = useState<AdminTab>('players');
@@ -187,6 +189,10 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
 
   const handleBanToggle = async (target: PublicProfile) => {
     if (busyKey || target.uid === userProfile.uid) return;
+    if (!target.isBanned && adminRole !== 'super_admin') {
+      notify(false, 'Only Super Admin (src.polygot@gmail.com) can ban players.');
+      return;
+    }
     setBusyKey(`ban:${target.uid}`);
     try {
       if (target.isBanned) {

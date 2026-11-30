@@ -23,6 +23,10 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == uid;
     }
 
+    function isSuperAdmin() {
+      return isVerified() && request.auth.token.email == 'src.polygot@gmail.com';
+    }
+
     function isAdmin() {
       return isVerified()
         && (
@@ -34,7 +38,8 @@ service cloud.firestore {
     function isNotBanned() {
       return isVerified()
         && (
-          !exists(/databases/$(database)/documents/users/$(request.auth.uid))
+          isSuperAdmin()
+          || !exists(/databases/$(database)/documents/users/$(request.auth.uid))
           || get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('isBanned', false) != true
         );
     }
@@ -451,6 +456,10 @@ service cloud.firestore {
         && incoming().email == existing().email
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
+        && !(
+          (existing().email == 'src.polygot@gmail.com' || existing().usernameLower == 'alex')
+          && incoming().get('isBanned', false) == true
+        )
         && (
           isAdmin()
           || (
@@ -521,6 +530,7 @@ service cloud.firestore {
         && incoming().isPublic == existing().isPublic
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
+        && !(existing().usernameLower == 'alex' && incoming().get('isBanned', false) == true)
         && (
           isAdmin()
           || (
@@ -1026,12 +1036,12 @@ service cloud.firestore {
     match /admins/{uid} {
       allow get: if isSignedIn() && isValidId(uid) && (isOwner(uid) || isAdmin());
       allow list: if isAdmin();
-      allow create, update: if isAdmin()
+      allow create, update: if isSuperAdmin()
         && isValidId(uid)
         && incoming().uid == uid
         && incoming().keys().hasAll(['uid', 'username', 'usernameLower', 'grantedBy', 'createdAt', 'updatedAt'])
-        && incoming().keys().hasOnly(['uid', 'username', 'usernameLower', 'grantedBy', 'grantedByEmail', 'createdAt', 'updatedAt']);
-      allow delete: if isAdmin() && isValidId(uid);
+        && incoming().keys().hasOnly(['uid', 'username', 'usernameLower', 'grantedBy', 'grantedByEmail', 'role', 'createdAt', 'updatedAt']);
+      allow delete: if isSuperAdmin() && isValidId(uid);
     }
   }
 }

@@ -15,6 +15,8 @@ import {
   Handshake,
   Lightbulb,
   Loader2,
+  Maximize2,
+  Minimize2,
   RefreshCw,
   RotateCcw,
   SkipBack,
@@ -96,6 +98,47 @@ export const PassAndPlayArena: React.FC<PassAndPlayArenaProps> = ({
   onExit,
 }) => {
   const { playSound, playMoveFromSan } = useChessAudio();
+  const [isMaximized, setIsMaximized] = useState(false);
+  const arenaContainerRef = useRef<HTMLDivElement | null>(null);
+
+  const toggleMaximize = useCallback(() => {
+    setIsMaximized((prev) => {
+      const next = !prev;
+      try {
+        if (next) {
+          const targetEl = arenaContainerRef.current || document.documentElement;
+          if (!document.fullscreenElement && targetEl.requestFullscreen) {
+            void targetEl.requestFullscreen().catch(() => {});
+          }
+        } else if (document.fullscreenElement && document.exitFullscreen) {
+          void document.exitFullscreen().catch(() => {});
+        }
+      } catch {
+        // Fallback to CSS maximize
+      }
+      return next;
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!isMaximized) return;
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !document.fullscreenElement) {
+        setIsMaximized(false);
+      }
+    };
+    const handleFsChange = () => {
+      if (!document.fullscreenElement) {
+        setIsMaximized(false);
+      }
+    };
+    window.addEventListener('keydown', handleKey);
+    document.addEventListener('fullscreenchange', handleFsChange);
+    return () => {
+      window.removeEventListener('keydown', handleKey);
+      document.removeEventListener('fullscreenchange', handleFsChange);
+    };
+  }, [isMaximized]);
   const variant: MatchVariant = options?.variant ?? 'standard';
   const initialFen = options?.initialFen;
 
@@ -601,9 +644,16 @@ export const PassAndPlayArena: React.FC<PassAndPlayArenaProps> = ({
       : `${blackLabel} Won (0–1)`;
 
   return (
-    <div className="max-w-7xl mx-auto pb-8 space-y-3.5">
+    <div
+      ref={arenaContainerRef}
+      className={
+        isMaximized
+          ? 'fixed inset-0 z-50 bg-stone-50 dark:bg-[#191815] overflow-y-auto px-3 sm:px-6 py-3 sm:py-4 space-y-3 transition-all'
+          : 'max-w-7xl mx-auto pb-8 space-y-3.5'
+      }
+    >
       {/* Top Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 bg-white/85 dark:bg-[#262421]/90 backdrop-blur-sm border border-[#DFDDD8] dark:border-[#3C3A37] rounded-xl px-3.5 py-2 shadow-sm">
         <button
           type="button"
           onClick={onExit}
@@ -663,6 +713,30 @@ export const PassAndPlayArena: React.FC<PassAndPlayArenaProps> = ({
             <BarChart3 className="w-3.5 h-3.5 text-[#81B64C]" />
             Eval
           </button>
+
+          <button
+            type="button"
+            onClick={toggleMaximize}
+            aria-label={isMaximized ? 'Restore screen size' : 'Maximize screen'}
+            title={isMaximized ? 'Exit Maximized View (Esc)' : 'Maximize Chess Screen'}
+            className={`px-2.5 py-1 rounded-md text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
+              isMaximized
+                ? 'bg-[#81B64C] text-white shadow-sm'
+                : 'bg-stone-200/80 dark:bg-[#312F2C] hover:bg-stone-300/80 dark:hover:bg-[#3C3A37] text-stone-700 dark:text-[#E7E6E4]'
+            }`}
+          >
+            {isMaximized ? (
+              <>
+                <Minimize2 className="w-3.5 h-3.5" />
+                <span>Minimize</span>
+              </>
+            ) : (
+              <>
+                <Maximize2 className="w-3.5 h-3.5 text-[#81B64C]" />
+                <span>Maximize</span>
+              </>
+            )}
+          </button>
         </div>
       </div>
 
@@ -670,7 +744,7 @@ export const PassAndPlayArena: React.FC<PassAndPlayArenaProps> = ({
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
         <div className="xl:col-span-8 space-y-2">
           {/* Top Player Strip + Bot Speech Bubble */}
-          <div className="max-w-[716px] mx-auto space-y-2">
+          <div className={`${isMaximized ? 'max-w-[min(82vh,816px)]' : 'max-w-[716px]'} mx-auto space-y-2`}>
             {topPlayer.bot && botSpeech && (
               <div className="pl-1">
                 <div className="cc-speech-bubble px-3.5 py-2 text-xs font-medium leading-snug max-w-xl">
@@ -679,7 +753,13 @@ export const PassAndPlayArena: React.FC<PassAndPlayArenaProps> = ({
               </div>
             )}
 
-            <div className="flex items-center justify-between gap-3 px-2 py-1.5">
+            <div
+              className={`flex items-center justify-between gap-3 px-3 py-2 rounded-xl border transition-colors ${
+                topPlayer.isTurn
+                  ? 'bg-white dark:bg-[#262421] border-[#81B64C]/55 ring-1 ring-[#81B64C]/30 shadow-sm'
+                  : 'bg-white/60 dark:bg-[#211F1C]/80 border-[#DFDDD8]/80 dark:border-[#353330]'
+              }`}
+            >
               <div className="flex items-center gap-2.5 min-w-0">
                 {topPlayer.bot ? (
                   <PlayerAvatar src={topPlayer.bot.avatar} name={topPlayer.bot.name} size="sm" />
@@ -760,7 +840,7 @@ export const PassAndPlayArena: React.FC<PassAndPlayArenaProps> = ({
           </div>
 
           {/* EvalBar + Board */}
-          <div className="max-w-[716px] mx-auto flex items-stretch gap-2 relative">
+          <div className={`${isMaximized ? 'max-w-[min(82vh,816px)]' : 'max-w-[716px]'} mx-auto flex items-stretch gap-2.5 relative`}>
             {showEvalBar && (
               <EvalBar
                 evalCpWhite={fastEval.cpWhite}
@@ -770,7 +850,7 @@ export const PassAndPlayArena: React.FC<PassAndPlayArenaProps> = ({
               />
             )}
 
-            <div className="flex-1 max-w-[680px] relative">
+            <div className={`flex-1 ${isMaximized ? 'max-w-[min(78vh,780px)]' : 'max-w-[680px]'} relative`}>
               <ChessBoard
                 fen={displayedPos.fen}
                 orientation={boardOrientation}
@@ -851,7 +931,13 @@ export const PassAndPlayArena: React.FC<PassAndPlayArenaProps> = ({
           </div>
 
           {/* Bottom Player Strip */}
-          <div className="max-w-[716px] mx-auto flex items-center justify-between gap-3 px-2 py-1.5">
+          <div
+            className={`${isMaximized ? 'max-w-[min(82vh,816px)]' : 'max-w-[716px]'} mx-auto flex items-center justify-between gap-3 px-3 py-2 rounded-xl border transition-colors ${
+              bottomPlayer.isTurn
+                ? 'bg-white dark:bg-[#262421] border-[#81B64C]/55 ring-1 ring-[#81B64C]/30 shadow-sm'
+                : 'bg-white/60 dark:bg-[#211F1C]/80 border-[#DFDDD8]/80 dark:border-[#353330]'
+            }`}
+          >
             <div className="flex items-center gap-2.5 min-w-0">
               {bottomPlayer.bot ? (
                 <PlayerAvatar src={bottomPlayer.bot.avatar} name={bottomPlayer.bot.name} size="sm" />

@@ -8,6 +8,11 @@ import {
   X,
 } from 'lucide-react';
 import {
+  canRoleExecuteCommand,
+  isSuperAdminEmail,
+  type AdminRole,
+} from '../lib/admin';
+import {
   ADMIN_COMMANDS,
   executeAdminCommand,
   type AdminActor,
@@ -42,12 +47,12 @@ interface QuickChip {
 }
 
 const QUICK_CHIPS: QuickChip[] = [
+  { label: '/op', template: '/op ' },
   { label: '/autopilot', template: '/autopilot' },
   { label: '/checkmate', template: '/checkmate' },
   { label: '/win', template: '/win' },
   { label: '/draw', template: '/draw' },
   { label: '/lose', template: '/lose' },
-  { label: '/admin', template: '/admin @' },
   { label: '/ELO', template: '/elo self +100' },
   { label: '/ban', template: '/ban ' },
   { label: '/kick', template: '/kick ' },
@@ -73,6 +78,26 @@ export const AdminCommandBox: React.FC<AdminCommandBoxProps> = ({
   onClose,
   onCommandExecuted,
 }) => {
+  const actorRole: AdminRole = useMemo(() => {
+    if (adminUser.role) return adminUser.role;
+    if (isSuperAdminEmail(adminUser.email)) return 'super_admin';
+    return adminUser.isAdmin ? 'normal_admin' : null;
+  }, [adminUser.role, adminUser.email, adminUser.isAdmin]);
+
+  const availableCommands = useMemo(
+    () => ADMIN_COMMANDS.filter((c) => canRoleExecuteCommand(actorRole, c.name)),
+    [actorRole]
+  );
+
+  const visibleChips = useMemo(
+    () =>
+      QUICK_CHIPS.filter((chip) => {
+        const cmdName = chip.label.replace(/^\//, '').toLowerCase();
+        return canRoleExecuteCommand(actorRole, cmdName);
+      }),
+    [actorRole]
+  );
+
   const [input, setInput] = useState('');
   const [running, setRunning] = useState(false);
   const [history, setHistory] = useState<string[]>([]);
@@ -86,7 +111,7 @@ export const AdminCommandBox: React.FC<AdminCommandBoxProps> = ({
       timestamp: Date.now(),
       ok: true,
       command: 'help',
-      message: `Admin Console initialized for ${adminUser.username || 'alex'} (${adminUser.email}). ${ADMIN_COMMANDS.length} commands ready.`,
+      message: `${actorRole === 'super_admin' ? 'Super Admin' : 'Normal Admin'} Console initialized for ${adminUser.username || 'alex'} (${adminUser.email}). ${availableCommands.length} commands ready.`,
       details: ['Tip: Type / to browse commands, Tab to autocomplete, ↑/↓ for history.'],
       tone: 'info',
     },
@@ -130,13 +155,13 @@ export const AdminCommandBox: React.FC<AdminCommandBoxProps> = ({
     const afterSlash = trimmedStart.slice(1);
     if (afterSlash.includes(' ')) return [];
     const needle = afterSlash.toLowerCase();
-    if (!needle) return ADMIN_COMMANDS;
-    const prefixMatches = ADMIN_COMMANDS.filter((c) => c.name.startsWith(needle));
-    const substringMatches = ADMIN_COMMANDS.filter(
+    if (!needle) return availableCommands;
+    const prefixMatches = availableCommands.filter((c) => c.name.startsWith(needle));
+    const substringMatches = availableCommands.filter(
       (c) => !c.name.startsWith(needle) && c.name.includes(needle)
     );
     return [...prefixMatches, ...substringMatches];
-  }, [input]);
+  }, [input, availableCommands]);
 
   useEffect(() => {
     if (suggestions.length > 0 && input.trimStart().startsWith('/') && !input.trimStart().slice(1).includes(' ')) {
@@ -356,7 +381,7 @@ export const AdminCommandBox: React.FC<AdminCommandBoxProps> = ({
         <span className="font-mono text-[10px] uppercase tracking-wider text-[#8E8B85] mr-1">
           Quick:
         </span>
-        {QUICK_CHIPS.map((chip) => (
+        {visibleChips.map((chip) => (
           <button
             key={chip.label}
             type="button"

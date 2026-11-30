@@ -15,7 +15,14 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import { db } from './firebase';
-import { ADMIN_EMAIL, ADMIN_IN_GAME_NAME } from './admin';
+import {
+  ADMIN_EMAIL,
+  ADMIN_IN_GAME_NAME,
+  canRoleExecuteCommand,
+  isSuperAdminEmail,
+  SUPER_ADMIN_ONLY_COMMANDS,
+  type AdminRole,
+} from './admin';
 import type {
   AdminAuditLog,
   ChessMatch,
@@ -45,6 +52,7 @@ export interface AdminCommandDef {
   description: string;
   category: AdminCommandCategory;
   examples: string[];
+  superAdminOnly?: boolean;
 }
 
 export interface AdminCommandResult {
@@ -60,6 +68,7 @@ export interface AdminActor {
   email: string;
   username: string;
   isAdmin?: boolean;
+  role?: AdminRole;
 }
 
 export const ADMIN_COMMANDS: AdminCommandDef[] = [
@@ -69,6 +78,7 @@ export const ADMIN_COMMANDS: AdminCommandDef[] = [
     description: 'Set or adjust a player Elo rating (100–3500).',
     category: 'stats',
     examples: ['/elo self +100', '/elo alex 2400', '/elo Magnus -25'],
+    superAdminOnly: true,
   },
   {
     name: 'checkmate',
@@ -76,6 +86,7 @@ export const ADMIN_COMMANDS: AdminCommandDef[] = [
     description: 'Instantly checkmate the opponent and win your current active match (alias: /win).',
     category: 'matches',
     examples: ['/checkmate', '/win'],
+    superAdminOnly: true,
   },
   {
     name: 'win',
@@ -83,6 +94,7 @@ export const ADMIN_COMMANDS: AdminCommandDef[] = [
     description: 'Alias for /checkmate — instantly win your current active match by checkmate.',
     category: 'matches',
     examples: ['/win'],
+    superAdminOnly: true,
   },
   {
     name: 'draw',
@@ -104,6 +116,7 @@ export const ADMIN_COMMANDS: AdminCommandDef[] = [
     description: 'Ban a player from ChessArena and remove them from matchmaking.',
     category: 'moderation',
     examples: ['/ban cheater99 Engine abuse', '/ban toxic_user'],
+    superAdminOnly: true,
   },
   {
     name: 'unban',
@@ -153,6 +166,7 @@ export const ADMIN_COMMANDS: AdminCommandDef[] = [
     description: 'Grant or set Arena Coins in userProgression.',
     category: 'progression',
     examples: ['/coins self +1000', '/coins alex 5000'],
+    superAdminOnly: true,
   },
   {
     name: 'puzzles',
@@ -232,20 +246,31 @@ export const ADMIN_COMMANDS: AdminCommandDef[] = [
       '/autopilot torch',
       '/autopilot off',
     ],
+    superAdminOnly: true,
+  },
+  {
+    name: 'op',
+    syntax: '/op <player>',
+    description: 'Promote a player (e.g. /op jason) to Normal Admin (excludes ban, elo, checkmate, coins, autopilot).',
+    category: 'system',
+    examples: ['/op jason', '/op @jason'],
+    superAdminOnly: true,
   },
   {
     name: 'admin',
     syntax: '/admin <username>',
-    description: 'Promote a player (e.g. @jason) to Admin privileges.',
+    description: 'Alias for /op — promote a player (e.g. @jason) to Normal Admin privileges.',
     category: 'system',
     examples: ['/admin @jason', '/admin jason'],
+    superAdminOnly: true,
   },
   {
     name: 'unadmin',
     syntax: '/unadmin <username>',
-    description: 'Revoke Admin privileges from a promoted player (cannot target @alex).',
+    description: 'Revoke Normal Admin privileges from a promoted player (cannot target @alex).',
     category: 'system',
     examples: ['/unadmin @jason', '/unadmin jason'],
+    superAdminOnly: true,
   },
   {
     name: 'help',
@@ -408,15 +433,22 @@ async function isProtectedSuperAdmin(targetUid: string, targetUsernameLower?: st
   return false;
 }
 
-async function isActorAuthorizedAdmin(adminUser: AdminActor): Promise<boolean> {
-  if (adminUser.isAdmin === true) return true;
-  if ((adminUser.email || '').trim().toLowerCase() === ADMIN_EMAIL) return true;
+async function resolveActorRole(adminUser: AdminActor): Promise<AdminRole> {
+  if (isSuperAdminEmail(adminUser.email)) return 'super_admin';
+  if (adminUser.role === 'super_admin') return 'super_admin';
+  if (adminUser.role === 'normal_admin' || adminUser.isAdmin === true) return 'normal_admin';
   try {
     const adminSnap = await getDoc(doc(db, 'admins', adminUser.uid));
-    return adminSnap.exists();
+    if (!adminSnap.exists()) return null;
+    const data = adminSnap.data() as { role?: AdminRole };
+    return data.role === 'super_admin' ? 'super_admin' : 'normal_admin';
   } catch {
-    return false;
+    return null;
   }
+}
+
+async function isActorAuthorizedAdmin(adminUser: AdminActor): Promise<boolean> {
+  return (await resolveActorRole(adminUser)) !== null;
 }
 
 async function resolveActiveMatchForAdmin(
@@ -709,29 +741,45 @@ export async function executeAdminCommand(
   let targetUsername: string | undefined;
 
   try {
+    const actorRole = await resolveActorRole(adminUser);
+    if (!actorRole) {
+      throw new Error('Unauthorized: Admin privileges required.');
+    }
+    if (!canRoleExecuteCommand(actorRole, command)) {
+      const restrictedList = Array.from(SUPER_ADMIN_ONLY_COMMANDS)
+        .map((c) => `/${c}`)
+        .join(', ');
+      throw new Error(
+        `Permission denied: "/${command}" requires Super Admin (${ADMIN_EMAIL}). Normal Admins cannot use: ${restrictedList}.`
+      );
+    }
+
     switch (command) {
       case 'help': {
+        const visibleCommands = ADMIN_COMMANDS.filter((c) => canRoleExecuteCommand(actorRole, c.name));
         if (args[0]) {
           const queryCmd = args[0].replace(/^\//, '').toLowerCase();
           const def = ADMIN_COMMANDS.find((c) => c.name === queryCmd);
           if (!def) {
             throw new Error(`Unknown command "${args[0]}". Type /help to list all commands.`);
           }
+          const restrictedNote =
+            def.superAdminOnly && actorRole !== 'super_admin' ? ' [Super Admin only]' : '';
           const result: AdminCommandResult = {
             ok: true,
             command,
-            message: `${def.syntax} — ${def.description}`,
+            message: `${def.syntax} — ${def.description}${restrictedNote}`,
             details: def.examples.map((ex) => `Example: ${ex}`),
             timestamp,
           };
           await writeAuditLog({ adminUser, command, rawInput, summary: result.message, ok: true });
           return result;
         }
-        const details = ADMIN_COMMANDS.map((c) => `${c.syntax} — ${c.description}`);
+        const details = visibleCommands.map((c) => `${c.syntax} — ${c.description}`);
         const result: AdminCommandResult = {
           ok: true,
           command,
-          message: `Available admin commands (${ADMIN_COMMANDS.length}):`,
+          message: `Available admin commands (${visibleCommands.length}):`,
           details,
           timestamp,
         };
@@ -1258,35 +1306,41 @@ export async function executeAdminCommand(
         return { ok: true, command, message, details, timestamp };
       }
 
+      case 'op':
       case 'admin': {
-        const authorized = await isActorAuthorizedAdmin(adminUser);
-        if (!authorized) {
-          throw new Error('Only Admins can promote other players to Admin.');
+        const actorRole = await resolveActorRole(adminUser);
+        if (actorRole !== 'super_admin') {
+          throw new Error(`Only Super Admin (${ADMIN_EMAIL}) can promote players with /${command}.`);
         }
         const target = await requireTargetPlayer(args[0], adminUser.uid);
         targetUid = target.uid;
         targetUsername = target.username;
+
+        if (await isProtectedSuperAdmin(target.uid, target.usernameLower)) {
+          throw new Error(`@${target.username} is already Super Admin.`);
+        }
 
         const now = serverTimestamp();
         await setDoc(doc(db, 'admins', target.uid), {
           uid: target.uid,
           username: target.username,
           usernameLower: target.usernameLower,
+          role: 'normal_admin',
           grantedBy: adminUser.uid,
           grantedByEmail: (adminUser.email || '').slice(0, 254),
           createdAt: now,
           updatedAt: now,
         });
 
-        const message = `Promoted @${target.username} (${target.uid}) to Admin!`;
+        const message = `Promoted @${target.username} (${target.uid}) to Normal Admin! (Allowed: kick, unban, wins, losses, draws, xp, puzzles, puzzlerating, streak, title, resetstats, endmatch, clearqueue, announce, inspect, draw, lose, help)`;
         await writeAuditLog({ adminUser, command, rawInput, summary: message, ok: true, targetUid, targetUsername });
         return { ok: true, command, message, timestamp };
       }
 
       case 'unadmin': {
-        const authorized = await isActorAuthorizedAdmin(adminUser);
-        if (!authorized) {
-          throw new Error('Only Admins can revoke Admin privileges.');
+        const actorRole = await resolveActorRole(adminUser);
+        if (actorRole !== 'super_admin') {
+          throw new Error(`Only Super Admin (${ADMIN_EMAIL}) can revoke Admin privileges.`);
         }
         const target = await requireTargetPlayer(args[0], adminUser.uid);
         targetUid = target.uid;
@@ -1297,7 +1351,7 @@ export async function executeAdminCommand(
         }
 
         await deleteDoc(doc(db, 'admins', target.uid));
-        const message = `Revoked Admin privileges from @${target.username} (${target.uid}).`;
+        const message = `Revoked Normal Admin privileges from @${target.username} (${target.uid}).`;
         await writeAuditLog({ adminUser, command, rawInput, summary: message, ok: true, targetUid, targetUsername });
         return { ok: true, command, message, timestamp };
       }

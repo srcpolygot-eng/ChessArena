@@ -10,7 +10,7 @@ import {
 } from 'firebase/firestore';
 import { Loader2, Crown, Ban, LogOut, Megaphone, Terminal, X } from 'lucide-react';
 import { auth, db, handleFirestoreError, OperationType } from './lib/firebase';
-import { isAdminAccount } from './lib/admin';
+import { getAdminRole, isAdminAccount } from './lib/admin';
 import {
   acceptMatchInvitation,
   applyMatchStatsForUser,
@@ -114,6 +114,7 @@ function ChessArenaApp() {
   const sessionStartMsRef = useRef<number>(Date.now());
   const kickHandledRef = useRef<boolean>(false);
 
+  const adminRole = getAdminRole(firebaseUser, userProfile, isPromotedAdmin);
   const isAdmin = isAdminAccount(firebaseUser, userProfile, isPromotedAdmin);
 
   useEffect(() => {
@@ -1022,6 +1023,7 @@ function ChessArenaApp() {
               email: firebaseUser.email || userProfile.email,
               username: userProfile.username || 'alex',
               isAdmin,
+              role: adminRole,
             }}
             commandContext={{
               activeMatchId,

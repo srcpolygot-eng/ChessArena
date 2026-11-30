@@ -7,7 +7,14 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import type { User } from 'firebase/auth';
 import { terminate } from 'firebase/firestore';
 
-import { ADMIN_EMAIL, ADMIN_IN_GAME_NAME, isAdminAccount } from '../src/lib/admin';
+import {
+  ADMIN_EMAIL,
+  ADMIN_IN_GAME_NAME,
+  canRoleExecuteCommand,
+  getAdminRole,
+  isAdminAccount,
+  isSuperAdminAccount,
+} from '../src/lib/admin';
 import {
   ADMIN_COMMANDS,
   executeAdminCommand,
@@ -219,12 +226,12 @@ describe('Command & Numeric Parsing', () => {
 });
 
 describe('executeAdminCommand', () => {
-  it('executes /help and returns all 26 commands', async () => {
+  it('executes /help and returns all 27 commands', async () => {
     const res = await executeAdminCommand('/help', ADMIN_ACTOR);
     assert.equal(res.ok, true);
     assert.equal(res.command, 'help');
-    assert.ok(res.message.includes('26'));
-    assert.ok(Array.isArray(res.details) && res.details.length >= 26);
+    assert.ok(res.message.includes('27'));
+    assert.ok(Array.isArray(res.details) && res.details.length >= 27);
   });
 
   it('executes /help elo for a specific command', async () => {
@@ -258,7 +265,7 @@ describe('executeAdminCommand', () => {
     };
     const res = await executeAdminCommand('/autopilot', nonAdmin, { activeMatchId: 'match_1' });
     assert.equal(res.ok, false);
-    assert.ok(res.message.includes('Only the Admin'));
+    assert.ok(res.message.includes('Unauthorized'));
   });
 
   it('activates /autopilot with specific engine when in active match', async () => {
@@ -319,7 +326,7 @@ describe('executeAdminCommand', () => {
     for (const cmd of ['/checkmate', '/win', '/draw', '/lose']) {
       const res = await executeAdminCommand(cmd, nonAdmin, { activeMatchId: 'match_1' });
       assert.equal(res.ok, false);
-      assert.ok(res.message.includes('Only Admins'));
+      assert.ok(res.message.includes('Unauthorized'));
     }
   });
 
@@ -353,26 +360,87 @@ describe('executeAdminCommand', () => {
     assert.ok(loseRes.message.includes('0-1'));
   });
 
-  it('rejects /admin and /unadmin for non-admin accounts', async () => {
+  it('rejects /op, /admin, and /unadmin for non-admin accounts', async () => {
     const nonAdmin = {
       uid: 'user_123',
       email: 'regular@example.com',
       username: 'jason',
     };
+    const r0 = await executeAdminCommand('/op jason', nonAdmin);
+    assert.equal(r0.ok, false);
+    assert.ok(r0.message.includes('Unauthorized'));
+
     const r1 = await executeAdminCommand('/admin @someone', nonAdmin);
     assert.equal(r1.ok, false);
-    assert.ok(r1.message.includes('Only Admins'));
+    assert.ok(r1.message.includes('Unauthorized'));
 
     const r2 = await executeAdminCommand('/unadmin @someone', nonAdmin);
     assert.equal(r2.ok, false);
-    assert.ok(r2.message.includes('Only Admins'));
+    assert.ok(r2.message.includes('Unauthorized'));
   });
 
-  it('allows promoted admins via isAdminAccount(user, profile, true)', () => {
+  it('grants Super Admin role to src.polygot@gmail.com and Normal Admin role to promoted admins', () => {
+    const superUser = makeMockUser({ uid: 'super_uid', email: ADMIN_EMAIL, emailVerified: true });
+    const superProfile = makeMockProfile({ uid: 'super_uid', email: ADMIN_EMAIL, username: 'alex' });
+    assert.equal(isSuperAdminAccount(superUser, superProfile), true);
+    assert.equal(getAdminRole(superUser, superProfile, false), 'super_admin');
+
     const jasonUser = makeMockUser({ uid: 'jason_uid', email: 'jason@example.com', emailVerified: true });
     const jasonProfile = makeMockProfile({ uid: 'jason_uid', email: 'jason@example.com', username: 'jason' });
+    assert.equal(isSuperAdminAccount(jasonUser, jasonProfile), false);
+    assert.equal(getAdminRole(jasonUser, jasonProfile, false), null);
+    assert.equal(getAdminRole(jasonUser, jasonProfile, true), 'normal_admin');
     assert.equal(isAdminAccount(jasonUser, jasonProfile, false), false);
     assert.equal(isAdminAccount(jasonUser, jasonProfile, true), true);
+  });
+
+  it('restricts powerful commands for Normal Admin while allowing remaining commands', async () => {
+    const normalAdmin: AdminActor = {
+      uid: 'jason_uid',
+      email: 'jason@example.com',
+      username: 'jason',
+      isAdmin: true,
+      role: 'normal_admin',
+    };
+
+    for (const cmd of ['ban', 'elo', 'checkmate', 'win', 'coins', 'autopilot', 'op', 'admin', 'unadmin']) {
+      assert.equal(canRoleExecuteCommand('super_admin', cmd), true);
+      assert.equal(canRoleExecuteCommand('normal_admin', cmd), false);
+    }
+
+    for (const cmd of ['kick', 'unban', 'wins', 'losses', 'draws', 'xp', 'puzzles', 'streak', 'title', 'announce', 'inspect', 'help']) {
+      assert.equal(canRoleExecuteCommand('normal_admin', cmd), true);
+    }
+
+    const banRes = await executeAdminCommand('/ban someuser cheating', normalAdmin);
+    assert.equal(banRes.ok, false);
+    assert.ok(banRes.message.includes('Super Admin'));
+
+    const eloRes = await executeAdminCommand('/elo self +100', normalAdmin);
+    assert.equal(eloRes.ok, false);
+    assert.ok(eloRes.message.includes('Super Admin'));
+
+    const cmRes = await executeAdminCommand('/checkmate', normalAdmin);
+    assert.equal(cmRes.ok, false);
+    assert.ok(cmRes.message.includes('Super Admin'));
+
+    const coinsRes = await executeAdminCommand('/coins self +500', normalAdmin);
+    assert.equal(coinsRes.ok, false);
+    assert.ok(coinsRes.message.includes('Super Admin'));
+
+    const apRes = await executeAdminCommand('/autopilot', normalAdmin);
+    assert.equal(apRes.ok, false);
+    assert.ok(apRes.message.includes('Super Admin'));
+
+    const opRes = await executeAdminCommand('/op otheruser', normalAdmin);
+    assert.equal(opRes.ok, false);
+    assert.ok(opRes.message.includes('Super Admin'));
+
+    const helpRes = await executeAdminCommand('/help', normalAdmin);
+    assert.equal(helpRes.ok, true);
+    assert.ok(!helpRes.details?.some((d) => d.startsWith('/ban ')));
+    assert.ok(!helpRes.details?.some((d) => d.startsWith('/elo ')));
+    assert.ok(helpRes.details?.some((d) => d.startsWith('/kick ')));
   });
 
   it('returns ok: false for unknown command', async () => {
@@ -399,13 +467,13 @@ describe('SSR Component Rendering (react-dom/server)', () => {
       })
     );
     assert.ok(html.includes('ADMIN CONSOLE'));
-    assert.ok(html.includes('26 cmds'));
+    assert.ok(html.includes('27 cmds'));
+    assert.ok(html.includes('/op'));
     assert.ok(html.includes('/ELO'));
     assert.ok(html.includes('/checkmate'));
     assert.ok(html.includes('/win'));
     assert.ok(html.includes('/draw'));
     assert.ok(html.includes('/lose'));
-    assert.ok(html.includes('/admin'));
     assert.ok(html.includes('/ban'));
     assert.ok(html.includes('/kick'));
   });
@@ -500,6 +568,21 @@ describe('firestore.rules Static Security Verification', () => {
     assert.match(
       rules,
       /function\s+isAdmin\(\)\s*\{[\s\S]*?isVerified\(\)[\s\S]*?src\.polygot@gmail\.com/
+    );
+  });
+
+  it('defines isSuperAdmin() and prevents banning src.polygot@gmail.com', () => {
+    assert.match(
+      rules,
+      /function\s+isSuperAdmin\(\)\s*\{[\s\S]*?isVerified\(\)[\s\S]*?src\.polygot\.@gmail\.com|function\s+isSuperAdmin\(\)\s*\{[\s\S]*?isVerified\(\)[\s\S]*?src\.polygot@gmail\.com/
+    );
+    assert.match(
+      rules,
+      /function\s+isNotBanned\(\)\s*\{[\s\S]*?isSuperAdmin\(\)/
+    );
+    assert.match(
+      rules,
+      /existing\(\)\.email\s*==\s*'src\.polygot@gmail\.com'[\s\S]*?incoming\(\)\.get\('isBanned',\s*false\)\s*==\s*true/
     );
   });
 

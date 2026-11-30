@@ -12,7 +12,9 @@ import {
   GraduationCap,
   Handshake,
   Lightbulb,
+  Maximize2,
   MessageSquare,
+  Minimize2,
   RotateCcw,
   Volume2,
   VolumeX,
@@ -168,6 +170,7 @@ export const MatchArena: React.FC<MatchArenaProps> = ({
   const [nowTick, setNowTick] = useState(Date.now());
   const [showEvalBar, setShowEvalBar] = useState(true);
   const [showBotChat, setShowBotChat] = useState(true);
+  const [isMaximized, setIsMaximized] = useState(false);
   const [hintSquares, setHintSquares] = useState<{ from: string; to: string } | null>(null);
   const [showEndModal, setShowEndModal] = useState(false);
   const [premove, setPremove] = useState<{ from: string; to: string } | null>(null);
@@ -182,6 +185,46 @@ export const MatchArena: React.FC<MatchArenaProps> = ({
   const [showAnalysis, setShowAnalysis] = useState(false);
 
   const { playSound, playMoveFromSan, playGameResult } = useChessAudio();
+  const arenaContainerRef = useRef<HTMLDivElement | null>(null);
+
+  const toggleMaximize = useCallback(() => {
+    setIsMaximized((prev) => {
+      const next = !prev;
+      try {
+        if (next) {
+          const targetEl = arenaContainerRef.current || document.documentElement;
+          if (!document.fullscreenElement && targetEl.requestFullscreen) {
+            void targetEl.requestFullscreen().catch(() => {});
+          }
+        } else if (document.fullscreenElement && document.exitFullscreen) {
+          void document.exitFullscreen().catch(() => {});
+        }
+      } catch {
+        // Fallback cleanly to CSS theater maximize when Fullscreen API is unavailable
+      }
+      return next;
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!isMaximized) return;
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !document.fullscreenElement) {
+        setIsMaximized(false);
+      }
+    };
+    const handleFsChange = () => {
+      if (!document.fullscreenElement) {
+        setIsMaximized(false);
+      }
+    };
+    window.addEventListener('keydown', handleKey);
+    document.addEventListener('fullscreenchange', handleFsChange);
+    return () => {
+      window.removeEventListener('keydown', handleKey);
+      document.removeEventListener('fullscreenchange', handleFsChange);
+    };
+  }, [isMaximized]);
 
   const prevMoveCountRef = useRef<number>(0);
   const prevStatusRef = useRef<ChessMatch['status'] | null>(null);
@@ -1053,9 +1096,16 @@ export const MatchArena: React.FC<MatchArenaProps> = ({
   };
 
   return (
-    <div className="max-w-7xl mx-auto pb-8 space-y-3.5">
+    <div
+      ref={arenaContainerRef}
+      className={
+        isMaximized
+          ? 'fixed inset-0 z-50 bg-stone-50 dark:bg-[#191815] overflow-y-auto px-3 sm:px-6 py-3 sm:py-4 space-y-3 transition-all'
+          : 'max-w-7xl mx-auto pb-8 space-y-3.5'
+      }
+    >
       {/* Top Match Utility Strip */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 bg-white/85 dark:bg-[#262421]/90 backdrop-blur-sm border border-[#DFDDD8] dark:border-[#3C3A37] rounded-xl px-3.5 py-2 shadow-sm">
         <div className="flex items-center gap-2">
           <button
             type="button"
@@ -1124,6 +1174,29 @@ export const MatchArena: React.FC<MatchArenaProps> = ({
               Eval
             </button>
           )}
+          <button
+            type="button"
+            onClick={toggleMaximize}
+            aria-label={isMaximized ? 'Restore screen size' : 'Maximize screen'}
+            title={isMaximized ? 'Exit Maximized View (Esc)' : 'Maximize Chess Screen'}
+            className={`px-2.5 py-1 rounded-md text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+              isMaximized
+                ? 'bg-[#81B64C] text-white shadow-sm'
+                : 'bg-stone-200/80 dark:bg-[#312F2C] hover:bg-stone-300/80 dark:hover:bg-[#3C3A37] text-stone-700 dark:text-[#E7E6E4]'
+            }`}
+          >
+            {isMaximized ? (
+              <>
+                <Minimize2 className="w-3.5 h-3.5" />
+                <span>Minimize</span>
+              </>
+            ) : (
+              <>
+                <Maximize2 className="w-3.5 h-3.5 text-[#81B64C]" />
+                <span>Maximize</span>
+              </>
+            )}
+          </button>
         </div>
       </div>
 
@@ -1202,7 +1275,7 @@ export const MatchArena: React.FC<MatchArenaProps> = ({
         {/* Left/Center: Top Player Strip + EvalBar & Board + Bottom Player Strip */}
         <div className="xl:col-span-8 space-y-2">
           {/* Top Player Strip (Chess.com Compact Player Header + Bot Speech Bubble) */}
-          <div className="max-w-[716px] mx-auto space-y-2">
+          <div className={`${isMaximized ? 'max-w-[min(82vh,816px)]' : 'max-w-[716px]'} mx-auto space-y-2`}>
             {match.mode === 'computer' && showBotChat && botSpeechLine && topPlayer.botMeta && (
               <div className="flex items-center gap-3 pl-1">
                 <div className="cc-speech-bubble px-3.5 py-2 text-xs font-medium leading-snug max-w-xl">
@@ -1211,7 +1284,13 @@ export const MatchArena: React.FC<MatchArenaProps> = ({
               </div>
             )}
 
-            <div className="flex items-center justify-between gap-3 px-2 py-1.5">
+            <div
+              className={`flex items-center justify-between gap-3 px-3 py-2 rounded-xl border transition-colors ${
+                topPlayer.isTurn
+                  ? 'bg-white dark:bg-[#262421] border-[#81B64C]/55 ring-1 ring-[#81B64C]/30 shadow-sm'
+                  : 'bg-white/60 dark:bg-[#211F1C]/80 border-[#DFDDD8]/80 dark:border-[#353330]'
+              }`}
+            >
               <div className="flex items-center gap-2.5 min-w-0">
                 <PlayerAvatar src={topPlayer.photoURL} name={topPlayer.displayName} size="sm" />
                 <div className="min-w-0">
@@ -1279,7 +1358,7 @@ export const MatchArena: React.FC<MatchArenaProps> = ({
           </div>
 
           {/* Eval Bar + Interactive Chessboard Centerpiece */}
-          <div className="max-w-[716px] mx-auto flex items-stretch justify-center gap-2">
+          <div className={`${isMaximized ? 'max-w-[min(82vh,816px)]' : 'max-w-[716px]'} mx-auto flex items-stretch justify-center gap-2.5`}>
             {canUseEvalBar && showEvalBar && (
               <EvalBar
                 evalCpWhite={evalScore.cpWhite}
@@ -1288,7 +1367,7 @@ export const MatchArena: React.FC<MatchArenaProps> = ({
                 className="hidden sm:flex min-h-[320px]"
               />
             )}
-            <div className="relative flex-1 max-w-[680px]">
+            <div className={`relative flex-1 ${isMaximized ? 'max-w-[min(78vh,780px)]' : 'max-w-[680px]'}`}>
               <ChessBoard
                 fen={displayedPosition.fen}
                 orientation={boardOrientation}
@@ -1413,7 +1492,13 @@ export const MatchArena: React.FC<MatchArenaProps> = ({
           </div>
 
           {/* Bottom Player Strip */}
-          <div className="max-w-[716px] mx-auto flex items-center justify-between gap-3 px-2 py-1.5">
+          <div
+            className={`${isMaximized ? 'max-w-[min(82vh,816px)]' : 'max-w-[716px]'} mx-auto flex items-center justify-between gap-3 px-3 py-2 rounded-xl border transition-colors ${
+              bottomPlayer.isTurn
+                ? 'bg-white dark:bg-[#262421] border-[#81B64C]/55 ring-1 ring-[#81B64C]/30 shadow-sm'
+                : 'bg-white/60 dark:bg-[#211F1C]/80 border-[#DFDDD8]/80 dark:border-[#353330]'
+            }`}
+          >
             <div className="flex items-center gap-2.5 min-w-0">
               <PlayerAvatar src={bottomPlayer.photoURL} name={bottomPlayer.displayName} size="sm" />
               <div className="min-w-0">
