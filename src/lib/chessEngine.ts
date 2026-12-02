@@ -1951,6 +1951,10 @@ export function formatResultReason(reason: ResultReason): string {
       return 'Insufficient material';
     case 'resignation':
       return 'Resignation';
+    case 'abandonment':
+      return 'Abandonment';
+    case 'admin_kick':
+      return 'Admin Action';
     default:
       return 'Completed';
   }

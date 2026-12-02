@@ -16,6 +16,7 @@ export type ResultReason =
   | 'fifty_move_rule'
   | 'insufficient_material'
   | 'resignation'
+  | 'abandonment'
   | 'admin_kick';
 
 export type NavSection =

@@ -330,7 +330,7 @@ service cloud.firestore {
           data.resultReason == '' || data.resultReason == 'checkmate' || data.resultReason == 'stalemate'
           || data.resultReason == 'draw_agreement' || data.resultReason == 'threefold_repetition'
           || data.resultReason == 'fifty_move_rule' || data.resultReason == 'insufficient_material'
-          || data.resultReason == 'resignation' || data.resultReason == 'admin_kick'
+          || data.resultReason == 'resignation' || data.resultReason == 'abandonment' || data.resultReason == 'admin_kick'
         )
         && data.drawOfferBy is string && data.drawOfferBy.size() <= 128
         && data.whiteRatingDelta is number && data.whiteRatingDelta >= -64 && data.whiteRatingDelta <= 64
@@ -872,6 +872,39 @@ service cloud.firestore {
               'whiteRatingDelta', 'blackRatingDelta', 'completedAt', 'updatedAt'
             ])
           )
+          // Action D3: Claim abandonment victory after opponent disconnects for 60s+ (with at least 1 move played)
+          || (
+            existing().status == 'active'
+            && existing().mode != 'computer'
+            && existing().moveCount > 0
+            && (request.auth.uid in existing().participants)
+            && incoming().status == 'completed'
+            && incoming().resultReason == 'abandonment'
+            && incoming().completedAt == request.time
+            && incoming().whiteId == existing().whiteId
+            && incoming().blackId == existing().blackId
+            && incoming().participants == existing().participants
+            && (
+              (
+                request.auth.uid == existing().whiteId
+                && existing().blackLastSeen != null
+                && request.time > existing().blackLastSeen + duration.value(60, 's')
+                && incoming().result == '1-0'
+                && incoming().winnerId == existing().whiteId
+              )
+              || (
+                request.auth.uid == existing().blackId
+                && existing().whiteLastSeen != null
+                && request.time > existing().whiteLastSeen + duration.value(60, 's')
+                && incoming().result == '0-1'
+                && incoming().winnerId == existing().blackId
+              )
+            )
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'result', 'winnerId', 'resultReason', 'drawOfferBy',
+              'whiteRatingDelta', 'blackRatingDelta', 'completedAt', 'updatedAt'
+            ])
+          )
           // Action E: Presence heartbeat inside match
           || (
             (existing().status == 'active' || existing().status == 'waiting')
@@ -881,9 +914,16 @@ service cloud.firestore {
               || (request.auth.uid == existing().blackId && incoming().diff(existing()).affectedKeys().hasOnly(['blackLastSeen', 'updatedAt']))
             )
           )
-          // Action F: Host cancels waiting private room
+          // Action F: Host cancels waiting private room OR participant aborts 0-move active match after 2 minutes
           || (
-            existing().status == 'waiting'
+            (
+              existing().status == 'waiting'
+              || (
+                existing().status == 'active'
+                && existing().moveCount == 0
+                && request.time >= existing().createdAt + duration.value(120, 's')
+              )
+            )
             && (request.auth.uid in existing().participants)
             && incoming().status == 'abandoned'
             && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])

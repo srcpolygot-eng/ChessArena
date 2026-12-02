@@ -64,9 +64,11 @@ import {
   type MoveClassification,
 } from '../lib/stockfishAnalyzer';
 import {
+  abortInactiveMatch,
   acceptDraw,
   applyMatchStatsForUser,
   cancelPrivateMatch,
+  claimAbandonmentVictory,
   declineDraw,
   offerDraw,
   resignMatch,
@@ -317,6 +319,8 @@ export const MatchArena: React.FC<MatchArenaProps> = ({
   const optimisticMoveCountRef = useRef<number>(0);
   const moveListRef = useRef<HTMLDivElement | null>(null);
   const analysisAbortRef = useRef<AbortController | null>(null);
+  const autoAbortAttemptedRef = useRef<boolean>(false);
+  const lastAbandonClaimAtRef = useRef<number>(0);
 
   // Real-time Firestore match listener
   useEffect(() => {
@@ -332,6 +336,8 @@ export const MatchArena: React.FC<MatchArenaProps> = ({
     prevMoveCountRef.current = 0;
     prevStatusRef.current = null;
     optimisticMoveCountRef.current = 0;
+    autoAbortAttemptedRef.current = false;
+    lastAbandonClaimAtRef.current = 0;
 
     const matchRef = doc(db, 'matches', matchId);
     const unsub = onSnapshot(
@@ -366,6 +372,14 @@ export const MatchArena: React.FC<MatchArenaProps> = ({
           !isInitialSnapshot &&
           prevStatusRef.current !== 'completed' &&
           data.status === 'completed';
+        const justAbandoned =
+          !isInitialSnapshot &&
+          prevStatusRef.current !== 'abandoned' &&
+          data.status === 'abandoned';
+
+        if (justAbandoned) {
+          playSound('draw');
+        }
 
         if (hadNewMove) {
           setHintSquares(null);
@@ -435,13 +449,51 @@ export const MatchArena: React.FC<MatchArenaProps> = ({
     if (!side) return;
 
     void sendMatchHeartbeat(match.matchId, side);
-    const timer = window.setInterval(() => {
+    const heartbeatTimer = window.setInterval(() => {
       void sendMatchHeartbeat(match.matchId, side);
-      setNowTick(Date.now());
     }, 25000);
 
-    return () => window.clearInterval(timer);
+    return () => window.clearInterval(heartbeatTimer);
   }, [match?.matchId, match?.status, match?.whiteId, match?.blackId, user.uid]);
+
+  // 1-second tick for 2-minute 0-move auto-abort and opponent disconnect abandonment claim
+  useEffect(() => {
+    if (!match || match.status !== 'active' || match.mode === 'computer') return;
+    const isParticipant = match.whiteId === user.uid || match.blackId === user.uid;
+    if (!isParticipant) return;
+
+    const checkTimers = () => {
+      const now = Date.now();
+      setNowTick(now);
+
+      // 1. Auto-abort if neither player has played a move within 2 minutes
+      if (match.moveCount === 0 && match.createdAt && !autoAbortAttemptedRef.current) {
+        if (now - match.createdAt.toMillis() >= 122_000) {
+          autoAbortAttemptedRef.current = true;
+          void abortInactiveMatch(match.matchId).then((aborted) => {
+            if (!aborted) {
+              autoAbortAttemptedRef.current = false;
+            }
+          });
+        }
+      }
+
+      // 2. If >= 1 move played and opponent left/disconnected for > 65s, claim abandonment win (ELO awarded)
+      if (match.moveCount > 0) {
+        const oppLastSeen = match.whiteId === user.uid ? match.blackLastSeen : match.whiteLastSeen;
+        if (oppLastSeen && now - oppLastSeen.toMillis() >= 65_000) {
+          if (now - lastAbandonClaimAtRef.current >= 10_000) {
+            lastAbandonClaimAtRef.current = now;
+            void claimAbandonmentVictory(match, user.uid);
+          }
+        }
+      }
+    };
+
+    checkTimers();
+    const tickTimer = window.setInterval(checkTimers, 1000);
+    return () => window.clearInterval(tickTimer);
+  }, [match, user.uid]);
 
   const effectiveMoves = optimistic ? optimistic.moves : match?.moves ?? [];
   const effectiveMoveCount = optimistic ? optimistic.moveCount : match?.moveCount ?? 0;
@@ -1565,6 +1617,90 @@ export const MatchArena: React.FC<MatchArenaProps> = ({
         </div>
       )}
 
+      {/* Aborted / Abandoned Match Banner */}
+      {match.status === 'abandoned' && (
+        <div className="bg-amber-500/12 border border-amber-500/35 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <AlertTriangle className="w-5 h-5 text-amber-500 shrink-0 mt-0.5" />
+            <div>
+              <p className="font-display font-bold text-sm text-slate-900 dark:text-white">
+                Match Aborted
+              </p>
+              <p className="text-xs text-stone-600 dark:text-[#9E9C98] mt-0.5">
+                {match.moveCount === 0
+                  ? 'No moves were played within 2 minutes. No ELO was changed.'
+                  : 'This match was abandoned before completion.'}
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={onPlayAgain}
+              className="px-3.5 py-2 rounded-lg btn-chess-primary text-xs cursor-pointer"
+            >
+              Play Again
+            </button>
+            <button
+              type="button"
+              onClick={onExitMatch}
+              className="px-3 py-2 rounded-lg btn-chess-secondary text-xs cursor-pointer"
+            >
+              Dashboard
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* 2-Minute Auto-Abort Countdown (0 moves played in human match) */}
+      {match.status === 'active' &&
+        match.mode !== 'computer' &&
+        match.moveCount === 0 &&
+        match.createdAt &&
+        (() => {
+          const remainingSec = Math.max(
+            0,
+            Math.ceil((match.createdAt.toMillis() + 120_000 - nowTick) / 1000)
+          );
+          const mins = Math.floor(remainingSec / 60);
+          const secs = String(remainingSec % 60).padStart(2, '0');
+          return (
+            <div className="bg-stone-100 dark:bg-[#262421] border border-[#DFDDD8] dark:border-[#3C3A37] rounded-xl px-3.5 py-2 flex items-center justify-between gap-3 text-xs">
+              <span className="text-stone-600 dark:text-[#C3C2C0]">
+                Waiting for first move — game auto-aborts in{' '}
+                <span className="font-mono font-bold text-slate-900 dark:text-white tabular-nums">
+                  {mins}:{secs}
+                </span>{' '}
+                if neither player moves (no ELO change).
+              </span>
+            </div>
+          );
+        })()}
+
+      {/* Opponent Disconnected Countdown (>= 1 move played in human match) */}
+      {match.status === 'active' &&
+        match.mode !== 'computer' &&
+        match.moveCount > 0 &&
+        userColor &&
+        (() => {
+          const oppLastSeen = userColor === 'w' ? match.blackLastSeen : match.whiteLastSeen;
+          if (!oppLastSeen) return null;
+          const elapsedMs = nowTick - oppLastSeen.toMillis();
+          if (elapsedMs < 35_000) return null;
+          const remainingSec = Math.max(0, Math.ceil((65_000 - elapsedMs) / 1000));
+          return (
+            <div className="bg-amber-500/12 border border-amber-500/35 rounded-xl px-3.5 py-2.5 flex items-center gap-2.5 text-xs text-amber-800 dark:text-amber-300">
+              <WifiOff className="w-4 h-4 shrink-0" />
+              <span>
+                Opponent disconnected —{' '}
+                {remainingSec > 0
+                  ? `claiming victory & ELO in ${remainingSec}s if they don’t return.`
+                  : 'claiming abandonment victory...'}
+              </span>
+            </div>
+          );
+        })()}
+
       {error && (
         <div className="p-3 rounded-lg bg-red-500/10 border border-red-500/30 text-red-700 dark:text-red-300 text-xs flex items-center gap-2">
           <AlertCircle className="w-4 h-4 shrink-0" />
@@ -1772,9 +1908,13 @@ export const MatchArena: React.FC<MatchArenaProps> = ({
                           : match.winnerId === user.uid
                           ? match.resultReason === 'resignation'
                             ? 'Opponent Resigned — You Won!'
+                            : match.resultReason === 'abandonment'
+                            ? 'Opponent Left — You Won!'
                             : 'You Won!'
                           : match.resultReason === 'resignation'
                           ? 'You Resigned — Defeat'
+                          : match.resultReason === 'abandonment'
+                          ? 'Abandoned — Defeat'
                           : match.result === '1-0'
                           ? `${match.whiteDisplayName || match.whiteUsername} Won`
                           : `${match.blackDisplayName || match.blackUsername} Won`}
@@ -2507,7 +2647,9 @@ export const MatchArena: React.FC<MatchArenaProps> = ({
                 Match in Progress
               </h3>
               <p className="text-xs text-stone-600 dark:text-[#9E9C98] mt-1.5 leading-relaxed">
-                You have an active match in progress. Would you like to concede by resigning, or leave to resume later?
+                {match.moveCount > 0 && match.mode !== 'computer'
+                  ? 'You have an active match in progress. Resigning concedes the game and ELO to your opponent. If you leave and do not return within 60 seconds, your opponent can claim victory.'
+                  : 'You have an active match in progress. Would you like to resign, or leave for now?'}
               </p>
             </div>
             <div className="space-y-2">

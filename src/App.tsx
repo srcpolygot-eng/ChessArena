@@ -8,10 +8,11 @@ import {
   query,
   where,
 } from 'firebase/firestore';
-import { Loader2, Crown, Ban, LogOut, Megaphone, Terminal, X } from 'lucide-react';
+import { Loader2, Crown, Ban, LogOut, Megaphone, Terminal, X, Swords, Check } from 'lucide-react';
 import { auth, db, handleFirestoreError, OperationType } from './lib/firebase';
 import { getAdminRole, isAdminAccount } from './lib/admin';
 import {
+  abortInactiveMatch,
   acceptMatchInvitation,
   applyMatchStatsForUser,
   claimDailyReward,
@@ -59,6 +60,7 @@ import { SettingsView } from './components/SettingsView';
 import { AdminCommandBox } from './components/AdminCommandBox';
 import { AdminPanelView } from './components/AdminPanelView';
 import { ChessAudioProvider } from './contexts/ChessAudioContext';
+import { PlayerAvatar } from './components/PlayerAvatar';
 import { playChessSound } from './lib/sound';
 import type { AdminCoachSessionContext } from './lib/adminService';
 
@@ -110,9 +112,21 @@ function ChessArenaApp() {
   const [isPromotedAdmin, setIsPromotedAdmin] = useState(false);
 
   const [emailVerifyVersion, setEmailVerifyVersion] = useState(0);
+  const [respondingInviteId, setRespondingInviteId] = useState<string | null>(null);
+  const [dismissedInviteIds, setDismissedInviteIds] = useState<Set<string>>(() => new Set());
 
   const handledJoinCodeRef = useRef<boolean>(false);
   const acceptedInviteIdsRef = useRef<Set<string>>(new Set());
+  const rejectedInviteIdsRef = useRef<Set<string>>(new Set());
+  const seenIncomingInviteIdsRef = useRef<Set<string>>(new Set());
+  const knownMatchIdsRef = useRef<Set<string>>(new Set());
+  const outInvInitializedRef = useRef<boolean>(false);
+  const inInvInitializedRef = useRef<boolean>(false);
+  const matchesInitializedRef = useRef<boolean>(false);
+  const activeMatchIdRef = useRef<string | null>(activeMatchId);
+  activeMatchIdRef.current = activeMatchId;
+  const soundEnabledRef = useRef<boolean>(userProfile?.settings?.soundEnabled ?? true);
+  soundEnabledRef.current = userProfile?.settings?.soundEnabled ?? true;
   const toastTimerRef = useRef<number | null>(null);
   const sessionStartMsRef = useRef<number>(Date.now());
   const kickHandledRef = useRef<boolean>(false);
@@ -334,11 +348,20 @@ function ChessArenaApp() {
       (err) => handleFirestoreError(err, OperationType.GET, `userProgression/${uid}`, false)
     );
 
+    acceptedInviteIdsRef.current.clear();
+    rejectedInviteIdsRef.current.clear();
+    seenIncomingInviteIdsRef.current.clear();
+    knownMatchIdsRef.current.clear();
+    outInvInitializedRef.current = false;
+    inInvInitializedRef.current = false;
+    matchesInitializedRef.current = false;
+    setDismissedInviteIds(new Set());
+
     // Matches involving current user
     const matchesQ = query(
       collection(db, 'matches'),
       where('participants', 'array-contains', uid),
-      limit(60)
+      limit(200)
     );
     const unsubMatches = onSnapshot(
       matchesQ,
@@ -348,14 +371,42 @@ function ChessArenaApp() {
           .sort((a, b) => (b.updatedAt?.toMillis() ?? 0) - (a.updatedAt?.toMillis() ?? 0));
         setMatches(list);
 
-        // Apply any unapplied completed match stats automatically (e.g. if opponent finished while away)
+        const isInitial = !matchesInitializedRef.current;
+        matchesInitializedRef.current = true;
+        const nowMs = Date.now();
+
         for (const m of list) {
+          const isKnown = knownMatchIdsRef.current.has(m.matchId);
+          knownMatchIdsRef.current.add(m.matchId);
+
+          // Apply any unapplied completed match stats automatically (e.g. if opponent finished while away)
           if (m.status === 'completed') {
             const isW = m.whiteId === uid && !m.whiteStatsApplied;
             const isB = m.blackId === uid && !m.blackStatsApplied;
             if (isW || isB) {
               void applyMatchStatsForUser(m, uid);
             }
+          }
+
+          // Auto-abort 0-move active human matches after 2 minutes (even if players left the app)
+          if (m.status === 'active' && m.mode !== 'computer' && m.moveCount === 0 && m.createdAt) {
+            if (nowMs - m.createdAt.toMillis() >= 122_000) {
+              void abortInactiveMatch(m.matchId);
+            }
+          }
+
+          // Belt-and-suspenders: if a brand-new active friend match appears after initial load,
+          // ensure the inviter is automatically put into the game even if invite doc lagged.
+          if (
+            !isInitial &&
+            !isKnown &&
+            m.status === 'active' &&
+            m.mode === 'friend' &&
+            m.moveCount === 0 &&
+            !activeMatchIdRef.current
+          ) {
+            setPassAndPlayOptions(null);
+            setActiveMatchId(m.matchId);
           }
         }
       },
@@ -410,19 +461,38 @@ function ChessArenaApp() {
       (err) => handleFirestoreError(err, OperationType.LIST, 'friendRequests', false)
     );
 
-    // Incoming Match Invitations
+    // Incoming Match Invitations (notify + show global Accept/Decline notification)
     const inInvQ = query(
       collection(db, 'matchInvitations'),
       where('receiverId', '==', uid),
-      limit(30)
+      limit(200)
     );
     const unsubInInv = onSnapshot(
       inInvQ,
       (snap) => {
         const list = snap.docs
           .map((d) => ({ id: d.id, ...(d.data() as Omit<MatchInvitation, 'id'>) }))
-          .filter((inv) => inv.status === 'pending');
+          .filter((inv) => inv.status === 'pending')
+          .sort((a, b) => (b.createdAt?.toMillis() ?? Date.now()) - (a.createdAt?.toMillis() ?? Date.now()));
         setIncomingInvites(list);
+
+        const isInitial = !inInvInitializedRef.current;
+        inInvInitializedRef.current = true;
+        let hasNewInvite = false;
+
+        for (const inv of list) {
+          if (!seenIncomingInviteIdsRef.current.has(inv.id)) {
+            seenIncomingInviteIdsRef.current.add(inv.id);
+            const ageMs = inv.createdAt ? Math.abs(Date.now() - inv.createdAt.toMillis()) : 0;
+            if (!isInitial || ageMs < 120_000) {
+              hasNewInvite = true;
+            }
+          }
+        }
+
+        if (hasNewInvite) {
+          playChessSound('notify', soundEnabledRef.current);
+        }
       },
       (err) => handleFirestoreError(err, OperationType.LIST, 'matchInvitations', false)
     );
@@ -431,22 +501,33 @@ function ChessArenaApp() {
     const outInvQ = query(
       collection(db, 'matchInvitations'),
       where('senderId', '==', uid),
-      limit(30)
+      limit(200)
     );
     const unsubOutInv = onSnapshot(
       outInvQ,
       (snap) => {
-        const all = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<MatchInvitation, 'id'>) }));
+        const all = snap.docs
+          .map((d) => ({ id: d.id, ...(d.data() as Omit<MatchInvitation, 'id'>) }))
+          .sort((a, b) => (b.createdAt?.toMillis() ?? Date.now()) - (a.createdAt?.toMillis() ?? Date.now()));
         setOutgoingInvites(all.filter((inv) => inv.status === 'pending'));
+
+        const isInitial = !outInvInitializedRef.current;
+        outInvInitializedRef.current = true;
 
         for (const inv of all) {
           if (inv.status === 'accepted' && inv.matchId && !acceptedInviteIdsRef.current.has(inv.id)) {
             acceptedInviteIdsRef.current.add(inv.id);
-            const ageMs = Date.now() - (inv.updatedAt?.toMillis() ?? Date.now());
-            if (ageMs < 60000) {
-              playChessSound('notify', userProfile.settings?.soundEnabled ?? true);
+            const ageMs = inv.updatedAt ? Math.abs(Date.now() - inv.updatedAt.toMillis()) : 0;
+            if (!isInitial || ageMs < 120_000) {
+              playChessSound('notify', soundEnabledRef.current);
               showToast(`@${inv.receiverUsername} accepted your challenge!`);
+              setPassAndPlayOptions(null);
               setActiveMatchId(inv.matchId);
+            }
+          } else if (inv.status === 'rejected' && !rejectedInviteIdsRef.current.has(inv.id)) {
+            rejectedInviteIdsRef.current.add(inv.id);
+            if (!isInitial) {
+              showToast(`@${inv.receiverUsername} declined your challenge.`);
             }
           }
         }
@@ -524,6 +605,24 @@ function ChessArenaApp() {
     [matches]
   );
 
+  // Periodically auto-abort any 0-move active human matches that are 2+ minutes old
+  useEffect(() => {
+    if (!userProfile || activeMatches.length === 0) return;
+    const checkInactive = () => {
+      const nowMs = Date.now();
+      for (const m of activeMatches) {
+        if (m.status === 'active' && m.mode !== 'computer' && m.moveCount === 0 && m.createdAt) {
+          if (nowMs - m.createdAt.toMillis() >= 122_000) {
+            void abortInactiveMatch(m.matchId);
+          }
+        }
+      }
+    };
+    checkInactive();
+    const timer = window.setInterval(checkInactive, 15_000);
+    return () => window.clearInterval(timer);
+  }, [userProfile?.uid, activeMatches]);
+
   const completedMatches = useMemo(
     () => matches.filter((m) => m.status === 'completed'),
     [matches]
@@ -539,7 +638,8 @@ function ChessArenaApp() {
   };
 
   const handleAcceptInvitation = async (inv: MatchInvitation) => {
-    if (!userProfile) return;
+    if (!userProfile || respondingInviteId === inv.id) return;
+    setRespondingInviteId(inv.id);
     try {
       const matchId = await acceptMatchInvitation(
         inv.id,
@@ -553,14 +653,26 @@ function ChessArenaApp() {
         userProfile,
         inv.senderColor
       );
+      setPassAndPlayOptions(null);
       setActiveMatchId(matchId);
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Unable to accept invitation.');
+    } finally {
+      setRespondingInviteId((curr) => (curr === inv.id ? null : curr));
     }
   };
 
   const handleRejectInvitation = async (invId: string) => {
-    await rejectMatchInvitation(invId);
+    if (respondingInviteId === invId) return;
+    setRespondingInviteId(invId);
+    try {
+      await rejectMatchInvitation(invId);
+      showToast('Challenge declined.');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Unable to decline invitation.');
+    } finally {
+      setRespondingInviteId((curr) => (curr === invId ? null : curr));
+    }
   };
 
   const handleQuickChallengeFriend = async (friend: PublicProfile) => {
@@ -822,6 +934,96 @@ function ChessArenaApp() {
           {toast && (
             <div className="fixed top-4 right-4 z-50 max-w-sm bg-[#262421] dark:bg-[#81B64C] text-white px-4 py-3 rounded-lg shadow-xl text-xs font-bold">
               {toast}
+            </div>
+          )}
+
+          {/* Global Incoming Match Challenge Notifications */}
+          {incomingInvites.filter((inv) => !dismissedInviteIds.has(inv.id)).length > 0 && (
+            <div
+              className={`fixed ${toast ? 'top-16' : 'top-4'} right-4 z-50 w-80 max-w-[calc(100vw-2rem)] space-y-2.5`}
+            >
+              {incomingInvites
+                .filter((inv) => !dismissedInviteIds.has(inv.id))
+                .slice(0, 3)
+                .map((inv) => {
+                  const isBusy = respondingInviteId === inv.id;
+                  const colorText =
+                    inv.senderColor === 'white'
+                      ? 'You play Black'
+                      : inv.senderColor === 'black'
+                      ? 'You play White'
+                      : 'Random colors';
+                  return (
+                    <div
+                      key={inv.id}
+                      className="bg-white dark:bg-[#262421] border-2 border-[#81B64C] rounded-xl shadow-2xl p-3.5 space-y-3"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <PlayerAvatar
+                            src={inv.senderPhotoURL}
+                            name={inv.senderDisplayName || inv.senderUsername}
+                            size="sm"
+                          />
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <Swords className="w-3.5 h-3.5 text-[#81B64C] shrink-0" />
+                              <span className="text-[11px] font-bold uppercase tracking-wider text-[#81B64C]">
+                                Match Challenge
+                              </span>
+                            </div>
+                            <p className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                              @{inv.senderUsername}{' '}
+                              <span className="font-mono text-[11px] text-stone-500 dark:text-[#9E9C98] font-normal">
+                                ({inv.senderRating})
+                              </span>
+                            </p>
+                            <p className="text-[11px] text-stone-500 dark:text-[#9E9C98]">
+                              {colorText} · Untimed
+                            </p>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setDismissedInviteIds((prev) => {
+                              const next = new Set(prev);
+                              next.add(inv.id);
+                              return next;
+                            })
+                          }
+                          aria-label="Dismiss notification"
+                          className="p-1 rounded hover:bg-stone-100 dark:hover:bg-[#312F2C] text-stone-400 cursor-pointer shrink-0"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => void handleAcceptInvitation(inv)}
+                          className="flex-1 py-1.5 px-3 rounded-lg btn-chess-primary text-xs flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                        >
+                          {isBusy ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Check className="w-3.5 h-3.5" />
+                          )}
+                          Accept
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => void handleRejectInvitation(inv.id)}
+                          className="flex-1 py-1.5 px-3 rounded-lg btn-chess-secondary text-xs cursor-pointer disabled:opacity-50"
+                        >
+                          Decline
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
             </div>
           )}
 

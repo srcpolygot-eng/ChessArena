@@ -1142,6 +1142,73 @@ export async function resignMatch(match: ChessMatch, resigningUid: string): Prom
   }
 }
 
+export async function claimAbandonmentVictory(match: ChessMatch, claimingUid: string): Promise<boolean> {
+  const path = `matches/${match.matchId}`;
+  const matchRef = doc(db, 'matches', match.matchId);
+  try {
+    let claimed = false;
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(matchRef);
+      if (!snap.exists()) return;
+      const current = snap.data() as ChessMatch;
+      if (current.status !== 'active' || current.mode === 'computer' || current.moveCount <= 0) return;
+      if (claimingUid !== current.whiteId && claimingUid !== current.blackId) return;
+
+      const claimerIsWhite = current.whiteId === claimingUid;
+      const opponentLastSeen = claimerIsWhite ? current.blackLastSeen : current.whiteLastSeen;
+      if (!opponentLastSeen) return;
+      if (Date.now() - opponentLastSeen.toMillis() < 60_000) return;
+
+      const result: '1-0' | '0-1' = claimerIsWhite ? '1-0' : '0-1';
+      const deltas = calculateEloDeltas(current.whiteRating, current.blackRating, result);
+      const now = serverTimestamp();
+
+      tx.update(matchRef, {
+        status: 'completed',
+        result,
+        winnerId: claimingUid,
+        resultReason: 'abandonment',
+        drawOfferBy: '',
+        whiteRatingDelta: deltas.whiteRatingDelta,
+        blackRatingDelta: deltas.blackRatingDelta,
+        completedAt: now,
+        updatedAt: now,
+      });
+      claimed = true;
+    });
+    return claimed;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path, false);
+    return false;
+  }
+}
+
+export async function abortInactiveMatch(matchId: string): Promise<boolean> {
+  const path = `matches/${matchId}`;
+  const matchRef = doc(db, 'matches', matchId);
+  try {
+    let aborted = false;
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(matchRef);
+      if (!snap.exists()) return;
+      const current = snap.data() as ChessMatch;
+      if (current.status !== 'active' || current.mode === 'computer' || current.moveCount !== 0) return;
+      const createdMs = current.createdAt?.toMillis?.() ?? 0;
+      if (!createdMs || Date.now() - createdMs < 120_000) return;
+
+      tx.update(matchRef, {
+        status: 'abandoned',
+        updatedAt: serverTimestamp(),
+      });
+      aborted = true;
+    });
+    return aborted;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path, false);
+    return false;
+  }
+}
+
 export async function sendMatchHeartbeat(matchId: string, side: 'white' | 'black'): Promise<void> {
   try {
     const now = serverTimestamp();
