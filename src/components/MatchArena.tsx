@@ -321,6 +321,9 @@ export const MatchArena: React.FC<MatchArenaProps> = ({
   const analysisAbortRef = useRef<AbortController | null>(null);
   const autoAbortAttemptedRef = useRef<boolean>(false);
   const lastAbandonClaimAtRef = useRef<number>(0);
+  const serverClockOffsetRef = useRef<number>(0);
+  const hasCalibratedClockRef = useRef<boolean>(false);
+  const lastMySeenMsRef = useRef<number | null>(null);
 
   // Real-time Firestore match listener
   useEffect(() => {
@@ -338,6 +341,9 @@ export const MatchArena: React.FC<MatchArenaProps> = ({
     optimisticMoveCountRef.current = 0;
     autoAbortAttemptedRef.current = false;
     lastAbandonClaimAtRef.current = 0;
+    serverClockOffsetRef.current = 0;
+    hasCalibratedClockRef.current = false;
+    lastMySeenMsRef.current = null;
 
     const matchRef = doc(db, 'matches', matchId);
     const unsub = onSnapshot(
@@ -352,6 +358,21 @@ export const MatchArena: React.FC<MatchArenaProps> = ({
         setMatch(data);
         onMatchLoaded?.(data);
         setLoading(false);
+
+        const myLastSeen =
+          data.whiteId === user.uid
+            ? data.whiteLastSeen
+            : data.blackId === user.uid
+            ? data.blackLastSeen
+            : null;
+        if (myLastSeen) {
+          const mySeenMs = myLastSeen.toMillis();
+          if (lastMySeenMsRef.current !== null && mySeenMs !== lastMySeenMsRef.current) {
+            serverClockOffsetRef.current = Date.now() - mySeenMs;
+            hasCalibratedClockRef.current = true;
+          }
+          lastMySeenMsRef.current = mySeenMs;
+        }
 
         if (data.moveCount >= optimisticMoveCountRef.current) {
           setOptimistic(null);
@@ -442,18 +463,34 @@ export const MatchArena: React.FC<MatchArenaProps> = ({
     void applyMatchStatsForUser(match, user.uid);
   }, [match, user.uid]);
 
-  // Presence heartbeat inside live match
+  // Presence heartbeat inside live match (15s interval + immediate on focus/visibility)
   useEffect(() => {
     if (!match || (match.status !== 'active' && match.status !== 'waiting')) return;
     const side = match.whiteId === user.uid ? 'white' : match.blackId === user.uid ? 'black' : null;
     if (!side) return;
 
-    void sendMatchHeartbeat(match.matchId, side);
-    const heartbeatTimer = window.setInterval(() => {
+    const pulse = () => {
       void sendMatchHeartbeat(match.matchId, side);
-    }, 25000);
+    };
 
-    return () => window.clearInterval(heartbeatTimer);
+    pulse();
+    const heartbeatTimer = window.setInterval(pulse, 15_000);
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        pulse();
+      }
+    };
+    const handleFocus = () => pulse();
+
+    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('focus', handleFocus);
+
+    return () => {
+      window.clearInterval(heartbeatTimer);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('focus', handleFocus);
+    };
   }, [match?.matchId, match?.status, match?.whiteId, match?.blackId, user.uid]);
 
   // 1-second tick for 2-minute 0-move auto-abort and opponent disconnect abandonment claim
@@ -465,10 +502,11 @@ export const MatchArena: React.FC<MatchArenaProps> = ({
     const checkTimers = () => {
       const now = Date.now();
       setNowTick(now);
+      const estimatedServerNow = now - serverClockOffsetRef.current;
 
       // 1. Auto-abort if neither player has played a move within 2 minutes
       if (match.moveCount === 0 && match.createdAt && !autoAbortAttemptedRef.current) {
-        if (now - match.createdAt.toMillis() >= 122_000) {
+        if (estimatedServerNow - match.createdAt.toMillis() >= 122_000) {
           autoAbortAttemptedRef.current = true;
           void abortInactiveMatch(match.matchId).then((aborted) => {
             if (!aborted) {
@@ -479,12 +517,12 @@ export const MatchArena: React.FC<MatchArenaProps> = ({
       }
 
       // 2. If >= 1 move played and opponent left/disconnected for > 65s, claim abandonment win (ELO awarded)
-      if (match.moveCount > 0) {
+      if (match.moveCount > 0 && hasCalibratedClockRef.current) {
         const oppLastSeen = match.whiteId === user.uid ? match.blackLastSeen : match.whiteLastSeen;
-        if (oppLastSeen && now - oppLastSeen.toMillis() >= 65_000) {
+        if (oppLastSeen && estimatedServerNow - oppLastSeen.toMillis() >= 65_000) {
           if (now - lastAbandonClaimAtRef.current >= 10_000) {
             lastAbandonClaimAtRef.current = now;
-            void claimAbandonmentVictory(match, user.uid);
+            void claimAbandonmentVictory(match, user.uid, estimatedServerNow);
           }
         }
       }
@@ -1658,9 +1696,10 @@ export const MatchArena: React.FC<MatchArenaProps> = ({
         match.moveCount === 0 &&
         match.createdAt &&
         (() => {
+          const estimatedServerNow = nowTick - serverClockOffsetRef.current;
           const remainingSec = Math.max(
             0,
-            Math.ceil((match.createdAt.toMillis() + 120_000 - nowTick) / 1000)
+            Math.ceil((match.createdAt.toMillis() + 120_000 - estimatedServerNow) / 1000)
           );
           const mins = Math.floor(remainingSec / 60);
           const secs = String(remainingSec % 60).padStart(2, '0');
@@ -1682,11 +1721,13 @@ export const MatchArena: React.FC<MatchArenaProps> = ({
         match.mode !== 'computer' &&
         match.moveCount > 0 &&
         userColor &&
+        hasCalibratedClockRef.current &&
         (() => {
           const oppLastSeen = userColor === 'w' ? match.blackLastSeen : match.whiteLastSeen;
           if (!oppLastSeen) return null;
-          const elapsedMs = nowTick - oppLastSeen.toMillis();
-          if (elapsedMs < 35_000) return null;
+          const estimatedServerNow = nowTick - serverClockOffsetRef.current;
+          const elapsedMs = estimatedServerNow - oppLastSeen.toMillis();
+          if (elapsedMs < 45_000) return null;
           const remainingSec = Math.max(0, Math.ceil((65_000 - elapsedMs) / 1000));
           return (
             <div className="bg-amber-500/12 border border-amber-500/35 rounded-xl px-3.5 py-2.5 flex items-center gap-2.5 text-xs text-amber-800 dark:text-amber-300">

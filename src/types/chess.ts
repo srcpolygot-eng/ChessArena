@@ -196,6 +196,8 @@ export interface MatchInvitation {
   receiverDisplayName: string;
   matchId: string;
   senderColor: 'white' | 'black' | 'random';
+  variant?: MatchVariant;
+  initialFen?: string;
   status: 'pending' | 'accepted' | 'rejected' | 'cancelled';
   createdAt: Timestamp | null;
   updatedAt: Timestamp | null;

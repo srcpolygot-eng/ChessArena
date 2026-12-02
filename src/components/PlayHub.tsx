@@ -254,8 +254,12 @@ export const PlayHub: React.FC<PlayHubProps> = ({
     setError(null);
     setNotice(null);
     try {
-      await sendMatchInvitation(user, target, inviteColor);
-      setNotice(`Match invitation sent to @${target.username}. The board will open as soon as they accept.`);
+      const variantOpts =
+        variant === 'chess960' ? { variant: 'chess960' as const, initialFen: chess960Pos.fen } : undefined;
+      await sendMatchInvitation(user, target, inviteColor, variantOpts);
+      setNotice(
+        `${variant === 'chess960' ? 'Chess960' : 'Match'} invitation sent to @${target.username}. The board will open as soon as they accept.`
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not send match invitation.');
     } finally {
@@ -894,7 +898,7 @@ export const PlayHub: React.FC<PlayHubProps> = ({
                             {inv.senderUsername}
                           </p>
                           <p className="text-xs font-mono text-stone-500 tabular-nums">
-                            {inv.senderRating} Elo · Untimed
+                            {inv.senderRating} Elo · {inv.variant === 'chess960' ? 'Chess960' : 'Untimed'}
                           </p>
                         </div>
                       </div>
@@ -939,7 +943,9 @@ export const PlayHub: React.FC<PlayHubProps> = ({
                         <p className="text-sm font-semibold text-slate-900 dark:text-white truncate">
                           @{inv.receiverUsername}
                         </p>
-                        <p className="text-xs text-stone-500 dark:text-[#9E9C98]">Waiting for acceptance...</p>
+                        <p className="text-xs text-stone-500 dark:text-[#9E9C98]">
+                          {inv.variant === 'chess960' ? 'Chess960 · ' : ''}Waiting for acceptance...
+                        </p>
                       </div>
                       <button
                         type="button"

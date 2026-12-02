@@ -536,8 +536,12 @@ export async function enterMatchmakingQueue(
   options?: { variant?: MatchVariant; initialFen?: string }
 ): Promise<{ matchedMatchId: string | null }> {
   const path = 'matchmakingQueue';
+  const desiredVariant: MatchVariant = options?.variant === 'chess960' ? 'chess960' : 'standard';
+  const desiredStart =
+    desiredVariant === 'chess960' ? resolveVariantStart('chess960', options?.initialFen) : null;
+
   try {
-    // 1. Check for an existing waiting real opponent
+    // 1. Check for an existing waiting real opponent for the same variant
     const q = query(
       collection(db, 'matchmakingQueue'),
       where('isOpen', '==', true),
@@ -546,8 +550,19 @@ export async function enterMatchmakingQueue(
     );
     const snap = await getDocs(q);
     const candidates = snap.docs
-      .map((d) => d.data() as { uid: string; username: string; displayName: string; photoURL: string; rating: number })
-      .filter((c) => c.uid !== user.uid)
+      .map(
+        (d) =>
+          d.data() as {
+            uid: string;
+            username: string;
+            displayName: string;
+            photoURL: string;
+            rating: number;
+            variant?: MatchVariant;
+            initialFen?: string;
+          }
+      )
+      .filter((c) => c.uid !== user.uid && (c.variant || 'standard') === desiredVariant)
       .sort((a, b) => Math.abs(a.rating - user.rating) - Math.abs(b.rating - user.rating));
 
     for (const opponent of candidates) {
@@ -558,8 +573,14 @@ export async function enterMatchmakingQueue(
       const paired = await runTransaction(db, async (tx) => {
         const oppSnap = await tx.get(oppQueueRef);
         if (!oppSnap.exists()) return false;
-        const oppData = oppSnap.data();
+        const oppData = oppSnap.data() as {
+          status?: string;
+          isOpen?: boolean;
+          variant?: MatchVariant;
+          initialFen?: string;
+        };
         if (oppData.status !== 'waiting' || oppData.isOpen !== true) return false;
+        if ((oppData.variant || 'standard') !== desiredVariant) return false;
 
         const now = serverTimestamp();
         const assignUserWhite = Math.random() < 0.5;
@@ -575,8 +596,11 @@ export async function enterMatchmakingQueue(
           buildInitialMatchDoc({
             matchId,
             mode: 'online',
-            variant: options?.variant,
-            initialFen: options?.initialFen,
+            variant: desiredVariant,
+            initialFen:
+              desiredVariant === 'chess960'
+                ? desiredStart?.initialFen || oppData.initialFen
+                : undefined,
             white,
             black,
             participants: [user.uid, opponent.uid],
@@ -607,6 +631,8 @@ export async function enterMatchmakingQueue(
       displayName: user.displayName,
       photoURL: user.photoURL,
       rating: user.rating,
+      variant: desiredVariant,
+      initialFen: desiredStart ? desiredStart.initialFen : '',
       status: 'waiting',
       isOpen: true,
       matchId: '',
@@ -798,12 +824,21 @@ export async function cancelPrivateMatch(matchId: string, roomCode: string): Pro
 export async function sendMatchInvitation(
   sender: UserPrivateProfile,
   receiver: PublicProfile,
-  senderColor: 'white' | 'black' | 'random'
+  senderColor: 'white' | 'black' | 'random',
+  options?: { variant?: MatchVariant; initialFen?: string }
 ): Promise<string> {
   const invId = `inv_${Date.now()}_${sender.uid.slice(0, 6)}`;
   const path = `matchInvitations/${invId}`;
   try {
     const now = serverTimestamp();
+    const variantPayload =
+      options?.variant === 'chess960'
+        ? (() => {
+            const resolved = resolveVariantStart('chess960', options.initialFen);
+            return { variant: resolved.variant, initialFen: resolved.initialFen };
+          })()
+        : { variant: 'standard' as MatchVariant, initialFen: '' };
+
     await setDoc(doc(db, 'matchInvitations', invId), {
       senderId: sender.uid,
       senderUsername: sender.username,
@@ -815,6 +850,7 @@ export async function sendMatchInvitation(
       receiverDisplayName: receiver.displayName,
       matchId: '',
       senderColor,
+      ...variantPayload,
       status: 'pending',
       createdAt: now,
       updatedAt: now,
@@ -1142,7 +1178,11 @@ export async function resignMatch(match: ChessMatch, resigningUid: string): Prom
   }
 }
 
-export async function claimAbandonmentVictory(match: ChessMatch, claimingUid: string): Promise<boolean> {
+export async function claimAbandonmentVictory(
+  match: ChessMatch,
+  claimingUid: string,
+  serverNowMs?: number
+): Promise<boolean> {
   const path = `matches/${match.matchId}`;
   const matchRef = doc(db, 'matches', match.matchId);
   try {
@@ -1157,7 +1197,8 @@ export async function claimAbandonmentVictory(match: ChessMatch, claimingUid: st
       const claimerIsWhite = current.whiteId === claimingUid;
       const opponentLastSeen = claimerIsWhite ? current.blackLastSeen : current.whiteLastSeen;
       if (!opponentLastSeen) return;
-      if (Date.now() - opponentLastSeen.toMillis() < 60_000) return;
+      const effectiveNow = serverNowMs ?? Date.now();
+      if (effectiveNow - opponentLastSeen.toMillis() < 60_000) return;
 
       const result: '1-0' | '0-1' = claimerIsWhite ? '1-0' : '0-1';
       const deltas = calculateEloDeltas(current.whiteRating, current.blackRating, result);

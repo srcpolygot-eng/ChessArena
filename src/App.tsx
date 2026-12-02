@@ -641,6 +641,10 @@ function ChessArenaApp() {
     if (!userProfile || respondingInviteId === inv.id) return;
     setRespondingInviteId(inv.id);
     try {
+      const variantOpts =
+        inv.variant === 'chess960'
+          ? { variant: 'chess960' as const, initialFen: inv.initialFen }
+          : undefined;
       const matchId = await acceptMatchInvitation(
         inv.id,
         {
@@ -651,7 +655,8 @@ function ChessArenaApp() {
           rating: inv.senderRating,
         },
         userProfile,
-        inv.senderColor
+        inv.senderColor,
+        variantOpts
       );
       setPassAndPlayOptions(null);
       setActiveMatchId(matchId);
@@ -969,7 +974,7 @@ function ChessArenaApp() {
                             <div className="flex items-center gap-1.5">
                               <Swords className="w-3.5 h-3.5 text-[#81B64C] shrink-0" />
                               <span className="text-[11px] font-bold uppercase tracking-wider text-[#81B64C]">
-                                Match Challenge
+                                {inv.variant === 'chess960' ? 'Chess960 Challenge' : 'Match Challenge'}
                               </span>
                             </div>
                             <p className="text-xs font-bold text-slate-900 dark:text-white truncate">

@@ -224,6 +224,7 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'uid', 'username', 'displayName', 'photoURL', 'rating',
+          'variant', 'initialFen',
           'status', 'isOpen', 'matchId', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.uid)
@@ -231,6 +232,8 @@ service cloud.firestore {
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 40
         && data.photoURL is string && data.photoURL.size() <= 32768
         && data.rating is number && data.rating >= 100 && data.rating <= 3500
+        && (!('variant' in data) || (data.variant is string && (data.variant == 'standard' || data.variant == 'chess960')))
+        && (!('initialFen' in data) || (data.initialFen is string && data.initialFen.size() <= 128))
         && data.status is string && (data.status == 'waiting' || data.status == 'matched')
         && data.isOpen is bool
         && data.matchId is string && data.matchId.size() <= 128
@@ -259,7 +262,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'senderId', 'senderUsername', 'senderDisplayName', 'senderPhotoURL', 'senderRating',
           'receiverId', 'receiverUsername', 'receiverDisplayName', 'matchId',
-          'senderColor', 'status', 'createdAt', 'updatedAt'
+          'senderColor', 'variant', 'initialFen', 'status', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.senderId)
         && isValidId(data.receiverId)
@@ -272,6 +275,8 @@ service cloud.firestore {
         && data.receiverDisplayName is string && data.receiverDisplayName.size() >= 1 && data.receiverDisplayName.size() <= 40
         && data.matchId is string && data.matchId.size() <= 128
         && data.senderColor is string && (data.senderColor == 'white' || data.senderColor == 'black' || data.senderColor == 'random')
+        && (!('variant' in data) || (data.variant is string && (data.variant == 'standard' || data.variant == 'chess960')))
+        && (!('initialFen' in data) || (data.initialFen is string && data.initialFen.size() <= 128))
         && data.status is string && (data.status == 'pending' || data.status == 'accepted' || data.status == 'rejected' || data.status == 'cancelled')
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
