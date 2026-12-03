@@ -23,6 +23,9 @@ import {
   type AdminActor,
 } from '../src/lib/adminService';
 import { db } from '../src/lib/firebase';
+import { computeG2BestMove } from '../src/lib/minimaxG2Engine';
+import { computeH2BestMove } from '../src/lib/minimaxH2Engine';
+import { AUTOPILOT_MINIMAX_G2_ULTRA, AUTOPILOT_MINIMAX_H2_PRO } from '../src/lib/autopilotEngines';
 import { AdminCommandBox } from '../src/components/AdminCommandBox';
 import { AdminPanelView } from '../src/components/AdminPanelView';
 import { Sidebar } from '../src/components/Sidebar';
@@ -657,6 +660,19 @@ describe('Coach Session Admin Commands & MiniMax H2 Autopilot', () => {
     });
     assert.equal(apPro.ok, true);
     assert.equal(autopilotState?.engine.name, 'MiniMax H2 Pro');
+    assert.equal(autopilotState?.engine.depth, 7);
+    assert.equal(autopilotState?.engine.timeBudgetMs, 220);
+
+    const apG2 = await executeAdminCommand('/autopilot g2ultra', ADMIN_ACTOR, {
+      coachSession,
+      onSetAutopilot: (s) => {
+        autopilotState = s;
+      },
+    });
+    assert.equal(apG2.ok, true);
+    assert.equal(autopilotState?.engine.name, 'MiniMax G2 Ultra');
+    assert.equal(autopilotState?.engine.difficulty, 'ultra');
+    assert.equal(autopilotState?.engine.depth, 18);
 
     const cm = await executeAdminCommand('/checkmate', ADMIN_ACTOR, {
       coachSession,
@@ -669,5 +685,26 @@ describe('Coach Session Admin Commands & MiniMax H2 Autopilot', () => {
     assert.equal(autopilotState, null);
     assert.deepEqual(concluded, ['checkmate']);
   });
+
+  it('keeps MiniMax H2 Pro (original) and MiniMax G2 Ultra (upgraded) coexisting cleanly', () => {
+    assert.equal(AUTOPILOT_MINIMAX_H2_PRO.id, 'computer_minimax_h2_pro');
+    assert.equal(AUTOPILOT_MINIMAX_H2_PRO.difficulty, 'pro');
+    assert.equal(AUTOPILOT_MINIMAX_H2_PRO.depth, 7);
+    assert.equal(AUTOPILOT_MINIMAX_H2_PRO.timeBudgetMs, 220);
+
+    assert.equal(AUTOPILOT_MINIMAX_G2_ULTRA.id, 'computer_minimax_g2_ultra');
+    assert.equal(AUTOPILOT_MINIMAX_G2_ULTRA.difficulty, 'ultra');
+    assert.equal(AUTOPILOT_MINIMAX_G2_ULTRA.depth, 18);
+    assert.equal(AUTOPILOT_MINIMAX_G2_ULTRA.timeBudgetMs, 1100);
+    assert.ok(AUTOPILOT_MINIMAX_G2_ULTRA.rating > AUTOPILOT_MINIMAX_H2_PRO.rating);
+
+    // Mate-in-1 (Scholar's mate pattern: Qxf7#)
+    const mateFen = 'r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4';
+    const h2Move = computeH2BestMove(mateFen, { maxDepth: 7, timeBudgetMs: 120 });
+    const g2Move = computeG2BestMove(mateFen, { maxDepth: 12, timeBudgetMs: 200 });
+    assert.deepEqual(h2Move, { from: 'h5', to: 'f7', promotion: undefined });
+    assert.deepEqual(g2Move, { from: 'h5', to: 'f7', promotion: undefined });
+  });
 });
+
 

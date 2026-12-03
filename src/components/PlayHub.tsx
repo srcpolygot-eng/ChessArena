@@ -579,7 +579,7 @@ export const PlayHub: React.FC<PlayHubProps> = ({
             <div>
               <div className="flex items-center justify-between mb-3">
                 <h3 className="font-display text-xs font-extrabold uppercase tracking-wider text-stone-500 dark:text-[#9E9C98]">
-                  MiniMax H1 &amp; H2 Engine Lineup ({COMPUTER_BOTS.length} Bots)
+                  MiniMax H1, H2 &amp; G2 Engine Lineup ({COMPUTER_BOTS.length} Bots)
                 </h3>
                 <span className="text-xs font-mono text-stone-500 dark:text-[#9E9C98]">
                   Runs in Web Worker · 60fps UI
@@ -589,7 +589,7 @@ export const PlayHub: React.FC<PlayHubProps> = ({
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
                 {COMPUTER_BOTS.map((bot) => {
                   const active = selectedBot.id === bot.id;
-                  const isUltra = bot.difficulty === 'ultra' || bot.id.includes('_h2_pro');
+                  const isUltra = bot.difficulty === 'ultra' || bot.id.includes('_h2_pro') || bot.id.includes('_g2_');
                   const isPro = bot.id === MINIMAX_H1_PRO.id || bot.id.includes('_h2_flash');
 
                   return (
@@ -721,37 +721,39 @@ export const PlayHub: React.FC<PlayHubProps> = ({
             )}
 
             {/* Upcoming Next-Generation H2 & G2 Models */}
-            <div className="pt-4 border-t border-[#DFDDD8] dark:border-[#3C3A37] space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <p className="text-xs font-bold text-stone-500 dark:text-[#9E9C98] uppercase tracking-wider">
-                  Upcoming H2 &amp; G2 Generation Roadmap
-                </p>
-                <span className="text-[11px] text-stone-400 dark:text-[#9E9C98]">In development</span>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                {UPCOMING_H2_MODELS.map((model) => (
-                  <div
-                    key={model.id}
-                    aria-disabled="true"
-                    className="p-3.5 rounded-xl border border-dashed border-[#DFDDD8] dark:border-[#3C3A37] bg-stone-50/60 dark:bg-[#1F1E1B]/60 opacity-65 select-none"
-                  >
-                    <div className="flex items-center justify-between gap-2 mb-2">
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <PlayerAvatar src={model.avatar} name={model.name} size="xs" />
-                        <div className="min-w-0">
-                          <p className="font-display font-bold text-xs text-slate-800 dark:text-slate-200 truncate">
-                            {model.name}
-                          </p>
-                          <p className="text-[10px] text-stone-500 dark:text-[#9E9C98] truncate">{model.tier}</p>
+            {UPCOMING_H2_MODELS.length > 0 && (
+              <div className="pt-4 border-t border-[#DFDDD8] dark:border-[#3C3A37] space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs font-bold text-stone-500 dark:text-[#9E9C98] uppercase tracking-wider">
+                    Upcoming H2 &amp; G2 Generation Roadmap
+                  </p>
+                  <span className="text-[11px] text-stone-400 dark:text-[#9E9C98]">In development</span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  {UPCOMING_H2_MODELS.map((model) => (
+                    <div
+                      key={model.id}
+                      aria-disabled="true"
+                      className="p-3.5 rounded-xl border border-dashed border-[#DFDDD8] dark:border-[#3C3A37] bg-stone-50/60 dark:bg-[#1F1E1B]/60 opacity-65 select-none"
+                    >
+                      <div className="flex items-center justify-between gap-2 mb-2">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <PlayerAvatar src={model.avatar} name={model.name} size="xs" />
+                          <div className="min-w-0">
+                            <p className="font-display font-bold text-xs text-slate-800 dark:text-slate-200 truncate">
+                              {model.name}
+                            </p>
+                            <p className="text-[10px] text-stone-500 dark:text-[#9E9C98] truncate">{model.tier}</p>
+                          </div>
                         </div>
+                        <Lock className="w-3.5 h-3.5 text-stone-400 shrink-0" />
                       </div>
-                      <Lock className="w-3.5 h-3.5 text-stone-400 shrink-0" />
+                      <p className="text-[11px] text-stone-500 dark:text-[#9E9C98] leading-relaxed">{model.tagline}</p>
                     </div>
-                    <p className="text-[11px] text-stone-500 dark:text-[#9E9C98] leading-relaxed">{model.tagline}</p>
-                  </div>
-                ))}
+                  ))}
+                </div>
               </div>
-            </div>
+            )}
           </div>
         </section>
       )}

@@ -171,6 +171,25 @@ export const AUTOPILOT_MINIMAX_H2_PRO: ComputerBot = {
   timeBudgetMs: 220,
 };
 
+export const AUTOPILOT_MINIMAX_G2_ULTRA: ComputerBot = {
+  id: 'computer_minimax_g2_ultra',
+  difficulty: 'ultra',
+  name: 'MiniMax G2 Ultra',
+  username: 'MiniMax_G2_Ultra',
+  rating: 3100,
+  titleTag: 'GM',
+  badge: 'Flagship Ultra · G2',
+  styleLabel: 'Zero-Alloc 0x88 · 64-bit TT · SEE Grandmaster',
+  greeting: 'MiniMax G2 Ultra online. Zero-allocation 0x88 search, 64-bit Zobrist TT, and SEE calculation — prepare for battle.',
+  tagline:
+    'Apex G2 flagship powered by a zero-allocation 0x88 engine with persistent 64-bit TT, Static Exchange Evaluation, Null-Move Pruning, Aspiration Windows, and tapered GM evaluation.',
+  avatar: '/bot_avatar_ultra.jpg',
+  depth: 18,
+  blunderChance: 0,
+  responseDelayMs: 25,
+  timeBudgetMs: 1100,
+};
+
 export const AUTOPILOT_ENGINES: Record<string, ComputerBot> = {
   flash: AUTOPILOT_MINIMAX_H1_FLASH,
   h1flash: AUTOPILOT_MINIMAX_H1_FLASH,
@@ -182,6 +201,9 @@ export const AUTOPILOT_ENGINES: Record<string, ComputerBot> = {
   h2flash: AUTOPILOT_MINIMAX_H2_FLASH,
   h2pro: AUTOPILOT_MINIMAX_H2_PRO,
   h2: AUTOPILOT_MINIMAX_H2_PRO,
+  g2ultra: AUTOPILOT_MINIMAX_G2_ULTRA,
+  g2: AUTOPILOT_MINIMAX_G2_ULTRA,
+  minimaxg2: AUTOPILOT_MINIMAX_G2_ULTRA,
   reckless: BOT_RECKLESS,
   komodo: BOT_KOMODO_DRAGON,
   komododragon: BOT_KOMODO_DRAGON,

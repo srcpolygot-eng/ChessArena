@@ -865,7 +865,7 @@ export const PassAndPlayArena: React.FC<PassAndPlayArenaProps> = ({
                       : 'bg-stone-200/80 dark:bg-[#262421] text-stone-600 dark:text-[#C3C2C0]'
                   }`}
                 >
-                  {b.difficulty === 'ultra' ? 'H1 Ultra (2650)' : b.difficulty === 'pro' ? 'H1 Pro (2350)' : 'H1 Flash (2050)'}
+                  {b.name} ({b.rating})
                 </button>
               ))}
             </div>

@@ -1,6 +1,7 @@
 import { Chess, type Move, type PieceSymbol } from 'chess.js';
 import { createChessFromInitialFen } from './chess960';
 import { computeH2BestMove } from './minimaxH2Engine';
+import { computeG2BestMove } from './minimaxG2Engine';
 import {
   BOT_FLASH_IMAGE,
   BOT_GRANDMASTER_IMAGE,
@@ -107,6 +108,25 @@ export const MINIMAX_H2_PRO: ComputerBot = {
   timeBudgetMs: 220,
 };
 
+export const MINIMAX_G2_ULTRA: ComputerBot = {
+  id: 'computer_minimax_g2_ultra',
+  difficulty: 'ultra',
+  name: 'MiniMax G2 Ultra',
+  username: 'MiniMax_G2_Ultra',
+  rating: 3100,
+  titleTag: 'GM',
+  badge: 'Flagship Ultra · G2',
+  styleLabel: 'Zero-Alloc 0x88 · 64-bit TT · SEE Grandmaster',
+  greeting: 'MiniMax G2 Ultra online. Zero-allocation 0x88 search, 64-bit Zobrist TT, and SEE calculation — prepare for battle.',
+  tagline:
+    'Apex G2 flagship powered by a zero-allocation 0x88 engine with persistent 64-bit TT, Static Exchange Evaluation, Null-Move Pruning, Aspiration Windows, and tapered GM evaluation.',
+  avatar: BOT_ULTRA_IMAGE,
+  depth: 18,
+  blunderChance: 0,
+  responseDelayMs: 25,
+  timeBudgetMs: 1100,
+};
+
 export const BOT_RECKLESS: ComputerBot = {
   id: 'computer_reckless',
   difficulty: 'flash',
@@ -189,6 +209,7 @@ export const COMPUTER_BOTS: ComputerBot[] = [
   MINIMAX_H1_ULTRA,
   MINIMAX_H2_FLASH,
   MINIMAX_H2_PRO,
+  MINIMAX_G2_ULTRA,
   BOT_RECKLESS,
   BOT_KOMODO_DRAGON,
   BOT_TORCH,
@@ -206,6 +227,9 @@ export const AUTOPILOT_ENGINES: Record<string, ComputerBot> = {
   h2flash: MINIMAX_H2_FLASH,
   h2pro: MINIMAX_H2_PRO,
   h2: MINIMAX_H2_PRO,
+  g2ultra: MINIMAX_G2_ULTRA,
+  g2: MINIMAX_G2_ULTRA,
+  minimaxg2: MINIMAX_G2_ULTRA,
   reckless: BOT_RECKLESS,
   komodo: BOT_KOMODO_DRAGON,
   komododragon: BOT_KOMODO_DRAGON,
@@ -226,16 +250,7 @@ export interface UpcomingBotModel {
 
 export const UPCOMING_H1_MODELS: UpcomingBotModel[] = [];
 
-export const UPCOMING_H2_MODELS: UpcomingBotModel[] = [
-  {
-    id: 'upcoming_minimax_g2_ultra',
-    name: 'MiniMax G2 Ultra',
-    generation: 'G2',
-    tier: 'Flagship G2 Grandmaster · After H2 Pro',
-    tagline: 'Apex G2 flagship engineered for super-grandmaster positional mastery and deep tactical calculation.',
-    avatar: BOT_GRANDMASTER_IMAGE,
-  },
-];
+export const UPCOMING_H2_MODELS: UpcomingBotModel[] = [];
 
 export function calculateEloDeltas(
   whiteRating: number,
@@ -1583,18 +1598,40 @@ export function computeBestBotMove(
   const rootMoves = orderMoves(chess.moves({ verbose: true }));
   if (rootMoves.length === 0) return null;
 
+  const g2Mode = bot.id === MINIMAX_G2_ULTRA.id || bot.id.includes('_g2_');
   const h2Mode =
     bot.id === MINIMAX_H2_FLASH.id ||
     bot.id === MINIMAX_H2_PRO.id ||
     bot.id.includes('_h2_');
   const h2ProMode = bot.id === MINIMAX_H2_PRO.id || bot.id.includes('_h2_pro');
-  const ultraMode = bot.difficulty === 'ultra' || h2Mode;
+  const ultraMode = bot.difficulty === 'ultra' || h2Mode || g2Mode;
   const proMode = bot.difficulty === 'pro' || ultraMode;
 
   if (bot.blunderChance === 0) {
     const bookMove = lookupOpeningBook(chess, ultraMode);
     if (bookMove) {
       return { from: bookMove.from, to: bookMove.to, promotion: bookMove.promotion };
+    }
+  }
+
+  // Zero-allocation G2 Ultra 0x88 engine
+  if (g2Mode && bot.blunderChance === 0) {
+    const g2Move = computeG2BestMove(fen, {
+      maxDepth: Math.max(16, bot.depth),
+      timeBudgetMs: bot.timeBudgetMs && bot.timeBudgetMs > 0 ? bot.timeBudgetMs : 1100,
+      evalNoise: 0,
+      priorPositionKeys,
+    });
+    if (g2Move) {
+      const legalMatch = rootMoves.find(
+        (m) =>
+          m.from === g2Move.from &&
+          m.to === g2Move.to &&
+          (!g2Move.promotion || m.promotion === g2Move.promotion)
+      );
+      if (legalMatch) {
+        return { from: legalMatch.from, to: legalMatch.to, promotion: legalMatch.promotion };
+      }
     }
   }
 
