@@ -3,7 +3,8 @@ import type { UserPrivateProfile } from '../types/chess';
 
 export const SUPER_ADMIN_EMAIL = 'src.polygot@gmail.com';
 export const ADMIN_EMAIL = SUPER_ADMIN_EMAIL;
-export const ADMIN_IN_GAME_NAME = 'alex';
+/** Super Admin in-game username (protected from all admin commands). */
+export const ADMIN_IN_GAME_NAME = 'claude';
 
 export type AdminRole = 'super_admin' | 'normal_admin' | null;
 
@@ -28,7 +29,7 @@ export function isSuperAdminEmail(email?: string | null): boolean {
 }
 
 /**
- * Authorizes the ChessArena Super Admin account (`src.polygot@gmail.com`, in-game name `alex`).
+ * Authorizes the ChessArena Super Admin account (`src.polygot@gmail.com`, in-game name `claude`).
  * Requires a verified Firebase Auth email matching SUPER_ADMIN_EMAIL.
  */
 export function isSuperAdminAccount(
