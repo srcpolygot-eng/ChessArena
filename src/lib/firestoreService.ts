@@ -35,30 +35,41 @@ import {
   type UserSettings,
 } from '../types/chess';
 
-// NOTE: Temporary minimal restore - full file being recovered
-const INITIAL_FEN = STANDARD_START_FEN;
+const USERNAME_REGEX = /^[a-zA-Z0-9_]{3,24}$/;
 
-export function resolveVariantStart(variant?: MatchVariant, explicitFen?: string): { variant: MatchVariant; initialFen: string; turn: 'w' | 'b' } {
-  if (variant === 'chess960') {
-    let fen = explicitFen && explicitFen.trim() ? explicitFen.trim() : getChess960Position(randomChess960Id()).fen;
-    try {
-      const board = new Chess(fen);
-      return { variant: 'chess960', initialFen: fen, turn: board.turn() };
-    } catch {
-      fen = getChess960Position(randomChess960Id()).fen;
-      return { variant: 'chess960', initialFen: fen, turn: 'w' };
-    }
+class MoveValidationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'MoveValidationError';
   }
-  if (explicitFen && explicitFen.trim() && explicitFen.trim() !== INITIAL_FEN) {
-    try {
-      const board = new Chess(explicitFen.trim());
-      return { variant: 'standard', initialFen: board.fen(), turn: board.turn() };
-    } catch {
-      // fall through
-    }
-  }
-  return { variant: 'standard', initialFen: INITIAL_FEN, turn: 'w' };
 }
 
-// Re-export critical symbols that other modules import - this file was corrupted and needs full restore from local backup
-export { INITIAL_FEN };
+export function validateUsernameFormat(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (trimmed.length < 3) return 'Username must be at least 3 characters.';
+  if (trimmed.length > 24) return 'Username must be at most 24 characters.';
+  if (!USERNAME_REGEX.test(trimmed)) {
+    return 'Use only letters, numbers, and underscores (no spaces or emails).';
+  }
+  return null;
+}
+
+export function sanitizeDisplayName(raw: string): string {
+  const cleaned = raw.trim().slice(0, 40);
+  return cleaned.length > 0 ? cleaned : 'Chess Player';
+}
+
+export { sanitizePhotoURL };
+
+export async function isUsernameAvailable(username: string): Promise<boolean> {
+  const lower = username.trim().toLowerCase();
+  if (validateUsernameFormat(username)) return false;
+  const path = `usernames/${lower}`;
+  try {
+    const snap = await getDoc(doc(db, 'usernames', lower));
+    return !snap.exists();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+    return false;
+  }
+}
