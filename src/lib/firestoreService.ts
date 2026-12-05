@@ -73,3 +73,93 @@ export async function isUsernameAvailable(username: string): Promise<boolean> {
     return false;
   }
 }
+
+export async function createUserProfileAtomic(params: {
+  uid: string;
+  username: string;
+  displayName: string;
+  email: string;
+  photoURL: string;
+}): Promise<void> {
+  const username = params.username.trim();
+  const usernameLower = username.toLowerCase();
+  const formatErr = validateUsernameFormat(username);
+  if (formatErr) throw new Error(formatErr);
+
+  const displayName = sanitizeDisplayName(params.displayName);
+  const photoURL = sanitizePhotoURL(params.photoURL);
+  const email = params.email.trim().slice(0, 254);
+
+  const usernameRef = doc(db, 'usernames', usernameLower);
+  const userRef = doc(db, 'users', params.uid);
+  const publicRef = doc(db, 'publicProfiles', params.uid);
+
+  try {
+    await runTransaction(db, async (tx) => {
+      const existingUsername = await tx.get(usernameRef);
+      if (existingUsername.exists()) {
+        throw new Error('That username is already taken. Please choose another.');
+      }
+      const existingUser = await tx.get(userRef);
+      if (existingUser.exists()) {
+        throw new Error('Profile already exists for this account.');
+      }
+
+      const now = serverTimestamp();
+
+      tx.set(usernameRef, {
+        uid: params.uid,
+        username,
+        createdAt: now,
+      });
+
+      tx.set(userRef, {
+        uid: params.uid,
+        username,
+        usernameLower,
+        displayName,
+        email,
+        photoURL,
+        rating: 1200,
+        gamesPlayed: 0,
+        wins: 0,
+        losses: 0,
+        draws: 0,
+        checkmates: 0,
+        puzzlesSolved: 0,
+        puzzleRating: 1000,
+        solvedPuzzleIds: [],
+        settings: DEFAULT_USER_SETTINGS,
+        onlineStatus: 'online',
+        lastSeen: now,
+        createdAt: now,
+        updatedAt: now,
+      });
+
+      tx.set(publicRef, {
+        uid: params.uid,
+        username,
+        usernameLower,
+        displayName,
+        photoURL,
+        rating: 1200,
+        gamesPlayed: 0,
+        wins: 0,
+        losses: 0,
+        draws: 0,
+        checkmates: 0,
+        puzzlesSolved: 0,
+        onlineStatus: 'online',
+        isPublic: true,
+        lastSeen: now,
+        createdAt: now,
+        updatedAt: now,
+      });
+    });
+  } catch (error) {
+    if (error instanceof Error && (error.message.includes('already taken') || error.message.includes('already exists'))) {
+      throw error;
+    }
+    handleFirestoreError(error, OperationType.WRITE, `users/${params.uid}`);
+  }
+}
