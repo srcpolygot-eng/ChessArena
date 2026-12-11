@@ -109,20 +109,20 @@ export function computePlayerAchievements(
   completedMatches: ChessMatch[]
 ): AchievementItem[] {
   const chess960Games = completedMatches.filter((m) => m.variant === 'chess960').length;
-  const beatUltra = completedMatches.some(
+  const beatG2Ultra = completedMatches.some(
     (m) =>
       m.winnerId === user.uid &&
-      (m.whiteId === 'computer_minimax_h1_ultra' || m.blackId === 'computer_minimax_h1_ultra')
+      (m.whiteId === 'computer_minimax_g2_ultra' || m.blackId === 'computer_minimax_g2_ultra')
   );
-  const beatPro = completedMatches.some(
+  const beatH2Pro = completedMatches.some(
     (m) =>
       m.winnerId === user.uid &&
-      (m.whiteId === 'computer_minimax_h1_pro' || m.blackId === 'computer_minimax_h1_pro')
+      (m.whiteId === 'computer_minimax_h2_pro' || m.blackId === 'computer_minimax_h2_pro')
   );
-  const beatFlash = completedMatches.some(
+  const beatH2Flash = completedMatches.some(
     (m) =>
       m.winnerId === user.uid &&
-      (m.whiteId === 'computer_minimax_h1_flash' || m.blackId === 'computer_minimax_h1_flash')
+      (m.whiteId === 'computer_minimax_h2_flash' || m.blackId === 'computer_minimax_h2_flash')
   );
   const streak = progression?.longestStreak || 0;
   const dailyPuzzles = progression?.dailyPuzzlesCompleted || 0;
@@ -149,26 +149,26 @@ export function computePlayerAchievements(
     {
       id: 'beat_flash',
       title: 'Flash Tamer',
-      description: 'Defeat MiniMax H1 Flash (2050) in a full game.',
+      description: 'Defeat MiniMax H2 Flash (2480) in a full game.',
       category: 'Matches',
-      unlocked: beatFlash,
-      progressLabel: beatFlash ? 'Unlocked' : '0 / 1',
+      unlocked: beatH2Flash,
+      progressLabel: beatH2Flash ? 'Unlocked' : '0 / 1',
     },
     {
       id: 'beat_pro',
       title: 'Pro Challenger',
-      description: 'Defeat MiniMax H1 Pro (2350) in a full game.',
+      description: 'Defeat MiniMax H2 Pro (2820) in a full game.',
       category: 'Matches',
-      unlocked: beatPro,
-      progressLabel: beatPro ? 'Unlocked' : '0 / 1',
+      unlocked: beatH2Pro,
+      progressLabel: beatH2Pro ? 'Unlocked' : '0 / 1',
     },
     {
       id: 'beat_ultra',
       title: 'Ultra Conqueror',
-      description: 'Defeat the flagship MiniMax H1 Ultra (2650 GM) engine.',
+      description: 'Defeat the flagship MiniMax G2 Ultra (3100 GM) engine.',
       category: 'Matches',
-      unlocked: beatUltra,
-      progressLabel: beatUltra ? 'Unlocked' : '0 / 1',
+      unlocked: beatG2Ultra,
+      progressLabel: beatG2Ultra ? 'Unlocked' : '0 / 1',
     },
     {
       id: 'tactician_10',

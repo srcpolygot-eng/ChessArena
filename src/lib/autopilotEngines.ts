@@ -1,62 +1,5 @@
 import type { ComputerBot } from '../types/chess';
 
-export const AUTOPILOT_MINIMAX_H1_FLASH: ComputerBot = {
-  id: 'computer_minimax_h1_flash',
-  difficulty: 'flash',
-  name: 'MiniMax H1 Flash',
-  username: 'MiniMax_H1_Flash',
-  rating: 2050,
-  titleTag: 'FM',
-  badge: 'Fast Tier · H1',
-  styleLabel: 'Lightning Tactical Blitz',
-  greeting: 'Ready when you are — I calculate fast and strike on open diagonals!',
-  tagline:
-    'Fast tier-one H1 engine with transposition cache, killer-move ordering, quiescence tactics, and tapered positional play.',
-  avatar: '/bot_avatar_flash.jpg',
-  depth: 5,
-  blunderChance: 0,
-  responseDelayMs: 30,
-  timeBudgetMs: 85,
-};
-
-export const AUTOPILOT_MINIMAX_H1_PRO: ComputerBot = {
-  id: 'computer_minimax_h1_pro',
-  difficulty: 'pro',
-  name: 'MiniMax H1 Pro',
-  username: 'MiniMax_H1_Pro',
-  rating: 2350,
-  titleTag: 'IM',
-  badge: 'Pro Tier · H1',
-  styleLabel: 'Positional & PVS Precision',
-  greeting: 'Solid pawn structure and deep Principal Variation search. Show me your best plan.',
-  tagline:
-    'Stronger H1 Pro engine powered by Principal Variation Search, Late Move Reductions, check extensions, history heuristics, and deep endgame precision.',
-  avatar: '/bot_avatar_tactician.jpg',
-  depth: 7,
-  blunderChance: 0,
-  responseDelayMs: 40,
-  timeBudgetMs: 520,
-};
-
-export const AUTOPILOT_MINIMAX_H1_ULTRA: ComputerBot = {
-  id: 'computer_minimax_h1_ultra',
-  difficulty: 'ultra',
-  name: 'MiniMax H1 Ultra',
-  username: 'MiniMax_H1_Ultra',
-  rating: 2650,
-  titleTag: 'GM',
-  badge: 'Ultra Flagship · H1',
-  styleLabel: 'Apex Calculation · Ruthless Endgame',
-  greeting: 'Every square has a price. I see nine moves ahead — make yours count.',
-  tagline:
-    'Maximum-strength H1 flagship engineered with Aspiration Windows, Null-Move Pruning, Countermove & History Malus heuristics, SEE Quiescence, and super-grandmaster endgame mastery.',
-  avatar: '/bot_avatar_ultra.jpg',
-  depth: 9,
-  blunderChance: 0,
-  responseDelayMs: 45,
-  timeBudgetMs: 1100,
-};
-
 export const BOT_RECKLESS: ComputerBot = {
   id: 'computer_reckless',
   difficulty: 'flash',
@@ -191,13 +134,9 @@ export const AUTOPILOT_MINIMAX_G2_ULTRA: ComputerBot = {
 };
 
 export const AUTOPILOT_ENGINES: Record<string, ComputerBot> = {
-  flash: AUTOPILOT_MINIMAX_H1_FLASH,
-  h1flash: AUTOPILOT_MINIMAX_H1_FLASH,
-  pro: AUTOPILOT_MINIMAX_H1_PRO,
-  h1pro: AUTOPILOT_MINIMAX_H1_PRO,
-  ultra: AUTOPILOT_MINIMAX_H1_ULTRA,
-  h1ultra: AUTOPILOT_MINIMAX_H1_ULTRA,
-  h1: AUTOPILOT_MINIMAX_H1_ULTRA,
+  flash: AUTOPILOT_MINIMAX_H2_FLASH,
+  pro: AUTOPILOT_MINIMAX_H2_PRO,
+  ultra: AUTOPILOT_MINIMAX_G2_ULTRA,
   h2flash: AUTOPILOT_MINIMAX_H2_FLASH,
   h2pro: AUTOPILOT_MINIMAX_H2_PRO,
   h2: AUTOPILOT_MINIMAX_H2_PRO,

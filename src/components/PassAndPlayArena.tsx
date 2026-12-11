@@ -30,7 +30,7 @@ import {
 } from 'lucide-react';
 import {
   COMPUTER_BOTS,
-  MINIMAX_H1_FLASH,
+  MINIMAX_H2_FLASH,
   computeBestBotMove,
   evaluateGameTermination,
   evaluatePositionFast,
@@ -342,7 +342,7 @@ export const PassAndPlayArena: React.FC<PassAndPlayArenaProps> = ({
     [isGameOver, viewingPly, botThinking, activeBot, liveTurn, humanColor, applyExecutedMove, playSound]
   );
 
-  // Local AI Bot automation (MiniMax H1 Flash / Pro / Ultra in Web Worker)
+  // Local AI Bot automation (MiniMax H2 & G2 engines in Web Worker)
   useEffect(() => {
     if (!activeBot || isGameOver) return;
     const botSide: Color = humanColor === 'w' ? 'b' : 'w';
@@ -395,7 +395,7 @@ export const PassAndPlayArena: React.FC<PassAndPlayArenaProps> = ({
 
   const handleRequestHint = () => {
     if (isGameOver || viewingPly !== null || botThinking) return;
-    const best = computeBestBotMove(displayedPos.fen, MINIMAX_H1_FLASH);
+    const best = computeBestBotMove(displayedPos.fen, MINIMAX_H2_FLASH);
     if (best) {
       setLiveHint({ from: best.from, to: best.to });
       playSound('notify');

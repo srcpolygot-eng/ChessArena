@@ -12,10 +12,11 @@ A complete, production-ready online chess platform built with **React, TypeScrip
 - **Real-Time Multiplayer Modes**:
   - **Play Online**: Automatic real-time matchmaking queue (`/matchmakingQueue`) pairing live authenticated players across devices
   - **Play with a Friend**: Search players by username, choose colors, send real-time match invitations (`/matchInvitations`), and launch immediately on acceptance
-  - **Play Against Computer (MiniMax H1 Engine Lineup)**: 3 dedicated Web Worker AI chess engines:
-    - **MiniMax H1 Flash (`2050` FM)**: Fast tier-one engine with transposition cache, killer moves, and quiescence tactics
-    - **MiniMax H1 Pro (`2350` IM)**: Principal Variation Search (PVS), Late Move Reductions (LMR), check extensions, and history heuristics
-    - **MiniMax H1 Ultra (`2650` GM · Flagship)**: Depth-9 Aspiration Windows, Null-Move Pruning (NMP), Countermove & History Malus heuristics, SEE Quiescence, 7th-rank pawn push extensions, repetition contempt, and grandmaster endgame evaluation
+  - **Play Against Computer (MiniMax H2 & G2 Engine Lineup)**: Native 0x88 Web Worker AI chess engines:
+    - **MiniMax H2 Flash (`2480` GM)**: Native 0x88 zero-allocation engine with Zobrist hashing, PVS, and tapered evaluation
+    - **MiniMax H2 Pro (`2820` GM)**: Deep Principal Variation Search with aspiration windows and ruthless tactical conversion
+    - **MiniMax G2 Ultra (`3100` GM · Flagship)**: Zero-allocation 0x88 engine with persistent 64-bit Zobrist TT, Static Exchange Evaluation, Null-Move Pruning, Aspiration Windows, and tapered GM evaluation
+    - **MiniMax H3 Ultra (in development · placeholder)**: Next-generation flagship written in C++ and compiled to WebAssembly. Design goal: out-calculate Komodo Dragon (`3450`) — not playable yet
   - **Private Match Rooms**: Generate 6-character room codes and shareable `?join=CODE` invitation links (`/privateRooms`)
 - **Chess.com-Inspired Arena UI**:
   - Warm dark walnut-charcoal (`#302E2B` / `#262421`) & tournament green (`#81B64C`) 3D beveled controls, left navigation rail, live bot dialogue bubbles, FIDE/Ultra title badges, zebra-striped figurine algebraic notation (`♘f3`, `♗b5`), inline Coach move quality badges (`★`, `?!`, `?`, `??`), and GPU-accelerated Evaluation Bar

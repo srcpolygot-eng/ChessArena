@@ -26,7 +26,7 @@ import {
   updateUserSettings,
 } from './lib/firestoreService';
 import { loadLocalPlayPreferences, saveLocalPlayPreferences } from './lib/localPreferences';
-import { MINIMAX_H1_ULTRA } from './lib/chessEngine';
+import { MINIMAX_G2_ULTRA } from './lib/chessEngine';
 import {
   DEFAULT_USER_SETTINGS,
   type ChessMatch,
@@ -766,7 +766,7 @@ function ChessArenaApp() {
     );
   }
 
-  // Guest Instant Play (2 Players OR vs MiniMax H1 Ultra) — playable immediately without signing in
+  // Guest Instant Play (2 Players OR vs MiniMax G2 Ultra) — playable immediately without signing in
   if (passAndPlayOptions && !userProfile) {
     const guestSettings: UserSettings = {
       ...DEFAULT_USER_SETTINGS,
@@ -799,7 +799,7 @@ function ChessArenaApp() {
         onOnboardingComplete={async () => {}}
         onStartGuestBot={() =>
           setPassAndPlayOptions({
-            bot: MINIMAX_H1_ULTRA,
+            bot: MINIMAX_G2_ULTRA,
             playerColor: 'w',
             autoFlip: false,
             showEvalBar: true,

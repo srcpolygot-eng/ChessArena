@@ -25,11 +25,12 @@ import {
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import {
   COMPUTER_BOTS,
-  MINIMAX_H1_PRO,
-  MINIMAX_H1_ULTRA,
-  UPCOMING_H1_MODELS,
+  MINIMAX_G2_ULTRA,
   UPCOMING_H2_MODELS,
+  UPCOMING_H3_MODELS,
 } from '../lib/chessEngine';
+
+const UPCOMING_MODELS = [...UPCOMING_H2_MODELS, ...UPCOMING_H3_MODELS];
 import { getChess960Position, randomChess960Id } from '../lib/chess960';
 import {
   cancelMatchInvitation,
@@ -152,8 +153,8 @@ export const PlayHub: React.FC<PlayHubProps> = ({
   const [chess960Id, setChess960Id] = useState<number>(() => randomChess960Id());
   const chess960Pos = getChess960Position(chess960Id);
 
-  // Play against Computer state — defaults to flagship MiniMax H1 Ultra!
-  const [selectedBot, setSelectedBot] = useState<ComputerBot>(MINIMAX_H1_ULTRA);
+  // Play against Computer state — defaults to flagship MiniMax G2 Ultra!
+  const [selectedBot, setSelectedBot] = useState<ComputerBot>(MINIMAX_G2_ULTRA);
   const [botColor, setBotColor] = useState<'white' | 'black' | 'random'>('white');
   const [startingBot, setStartingBot] = useState(false);
   // Custom board setup — bots only
@@ -534,7 +535,7 @@ export const PlayHub: React.FC<PlayHubProps> = ({
         </section>
       )}
 
-      {/* B. PLAY BOTS — CHESS.COM-INSPIRED BOT CONSOLE (FLASH 2050, PRO 2350, ULTRA 2650) */}
+      {/* B. PLAY BOTS — CHESS.COM-INSPIRED BOT CONSOLE (H2 FLASH 2480, H2 PRO 2820, G2 ULTRA 3100) */}
       {activeTab === 'computer' && (
         <section className="bg-white dark:bg-[#262421] border border-[#DFDDD8] dark:border-[#3C3A37] rounded-xl overflow-hidden">
           {/* Top Bot Spotlight Stage with Chess.com Speech Bubble */}
@@ -596,12 +597,12 @@ export const PlayHub: React.FC<PlayHubProps> = ({
             </div>
           </div>
 
-          {/* 3-Column H1 Engine Roster */}
+          {/* 3-Column Engine Roster */}
           <div className="p-6 space-y-6">
             <div>
               <div className="flex items-center justify-between mb-3">
                 <h3 className="font-display text-xs font-extrabold uppercase tracking-wider text-stone-500 dark:text-[#9E9C98]">
-                  MiniMax H1, H2 &amp; G2 Engine Lineup ({COMPUTER_BOTS.length} Bots)
+                  MiniMax H2 &amp; G2 Engine Lineup ({COMPUTER_BOTS.length} Bots)
                 </h3>
                 <span className="text-xs font-mono text-stone-500 dark:text-[#9E9C98]">
                   Runs in Web Worker · 60fps UI
@@ -612,7 +613,7 @@ export const PlayHub: React.FC<PlayHubProps> = ({
                 {COMPUTER_BOTS.map((bot) => {
                   const active = selectedBot.id === bot.id;
                   const isUltra = bot.difficulty === 'ultra' || bot.id.includes('_h2_pro') || bot.id.includes('_g2_');
-                  const isPro = bot.id === MINIMAX_H1_PRO.id || bot.id.includes('_h2_flash');
+                  const isPro = bot.id.includes('_h2_flash');
 
                   return (
                     <button
@@ -680,7 +681,7 @@ export const PlayHub: React.FC<PlayHubProps> = ({
                           ) : (
                             <Zap className="w-3.5 h-3.5" />
                           )}
-                          {bot.badge || 'H1 Engine'}
+                          {bot.badge || 'Engine'}
                         </span>
                         {active && (
                           <span className="text-[#81B64C] font-extrabold">Selected ✓</span>
@@ -756,49 +757,17 @@ export const PlayHub: React.FC<PlayHubProps> = ({
               </button>
             </div>
 
-            {/* Upcoming H1 Models (only shown if any remain unreleased) */}
-            {UPCOMING_H1_MODELS.length > 0 && (
-              <div className="pt-4 border-t border-[#DFDDD8] dark:border-[#3C3A37] space-y-3">
-                <p className="text-xs font-bold text-stone-500 dark:text-[#9E9C98] uppercase tracking-wider">
-                  Next H1 Release
-                </p>
-                <div className="grid grid-cols-1 gap-3">
-                  {UPCOMING_H1_MODELS.map((model) => (
-                    <div
-                      key={model.id}
-                      aria-disabled="true"
-                      className="p-4 rounded-xl border border-dashed border-[#DFDDD8] dark:border-[#3C3A37] bg-stone-50/70 dark:bg-[#1F1E1B]/70 opacity-70 select-none"
-                    >
-                      <div className="flex items-center justify-between gap-3 mb-1.5">
-                        <div className="flex items-center gap-3 min-w-0">
-                          <PlayerAvatar src={model.avatar} name={model.name} size="sm" />
-                          <div className="min-w-0">
-                            <p className="font-display font-bold text-sm text-slate-800 dark:text-slate-200 truncate">
-                              {model.name}
-                            </p>
-                            <p className="text-[11px] text-stone-500 dark:text-[#9E9C98]">{model.tier}</p>
-                          </div>
-                        </div>
-                        <Lock className="w-4 h-4 text-stone-400 shrink-0" />
-                      </div>
-                      <p className="text-xs text-stone-500 dark:text-[#9E9C98] leading-relaxed">{model.tagline}</p>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* Upcoming Next-Generation H2 & G2 Models */}
-            {UPCOMING_H2_MODELS.length > 0 && (
+            {/* Upcoming Next-Generation Models (H2 / G2 / H3 roadmap) */}
+            {UPCOMING_MODELS.length > 0 && (
               <div className="pt-4 border-t border-[#DFDDD8] dark:border-[#3C3A37] space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <p className="text-xs font-bold text-stone-500 dark:text-[#9E9C98] uppercase tracking-wider">
-                    Upcoming H2 &amp; G2 Generation Roadmap
+                    Upcoming Engine Generations
                   </p>
                   <span className="text-[11px] text-stone-400 dark:text-[#9E9C98]">In development</span>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  {UPCOMING_H2_MODELS.map((model) => (
+                  {UPCOMING_MODELS.map((model) => (
                     <div
                       key={model.id}
                       aria-disabled="true"

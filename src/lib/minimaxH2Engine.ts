@@ -5,7 +5,7 @@
  * 32-bit integer move encoding, Zobrist hashing transposition table, MVV-LVA + Killer + History
  * move ordering, Principal Variation Search (PVS), and tapered middlegame/endgame evaluation.
  *
- * Delivers 50x–150x higher nodes-per-second than chess.js-based H1 search, allowing
+ * Delivers 50x–150x higher nodes-per-second than the legacy chess.js search, allowing
  * MiniMax H2 Flash and MiniMax H2 Pro to play both significantly faster and deeper.
  */
 

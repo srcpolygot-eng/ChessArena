@@ -1,4 +1,4 @@
-import { computeBestBotMove, MINIMAX_H1_FLASH } from './chessEngine';
+import { computeBestBotMove, MINIMAX_H2_FLASH } from './chessEngine';
 import type { ComputerBot } from '../types/chess';
 import type { BotWorkerRequest, BotWorkerResponse } from '../workers/botEngineWorker';
 
@@ -20,12 +20,12 @@ function getOrCreateBotWorker(): Worker | null {
 }
 
 /**
- * Runs MiniMax H1 (Flash / Pro / Ultra) asynchronously in a background Web Worker
- * so deep 9-ply Ultra searches never block 60fps UI animations or board interactions.
+ * Runs the MiniMax H2 / G2 engines (and legacy fallback) asynchronously in a
+ * background Web Worker so deep searches never block 60fps UI animations or board interactions.
  */
 export function computeBestBotMoveAsync(
   fen: string,
-  bot: ComputerBot = MINIMAX_H1_FLASH,
+  bot: ComputerBot = MINIMAX_H2_FLASH,
   priorPositionKeys?: string[],
   signal?: AbortSignal
 ): Promise<{ from: string; to: string; promotion?: string } | null> {

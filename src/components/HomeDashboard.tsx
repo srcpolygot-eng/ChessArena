@@ -3,7 +3,6 @@ import {
   Swords,
   Users,
   Puzzle,
-  ArrowRight,
   Trophy,
   Play,
   History,
@@ -21,7 +20,6 @@ import {
 } from 'lucide-react';
 import {
   BOT_ULTRA_IMAGE,
-  CHESS_ARENA_UI_IMAGE,
   type ChessMatch,
   type MatchInvitation,
   type NavSection,
@@ -190,10 +188,10 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
         </div>
       )}
 
-      {/* Chess.com-Inspired Split Top Stage: Live Board/UI Preview (Left) + Stacked Play Actions (Right) */}
+      {/* Split Top Stage: Player Header (Left) + Stacked Play Actions (Right) */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
-        {/* Left: Player Header + Arena Board Showcase */}
-        <div className="lg:col-span-7 bg-white dark:bg-[#262421] border border-[#DFDDD8] dark:border-[#3C3A37] rounded-xl overflow-hidden flex flex-col justify-between">
+        {/* Left: Player Header */}
+        <div className="lg:col-span-7 bg-white dark:bg-[#262421] border border-[#DFDDD8] dark:border-[#3C3A37] rounded-xl overflow-hidden flex flex-col justify-center">
           <div className="p-5 sm:p-6 flex items-center justify-between gap-4 border-b border-[#DFDDD8] dark:border-[#353330]">
             <div className="flex items-center gap-3.5 min-w-0">
               <PlayerAvatar
@@ -229,48 +227,6 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
               </div>
             </div>
           </div>
-
-          {/* Featured MiniMax H1 Ultra Arena Showcase Card */}
-          <div className="relative flex-1 min-h-[240px] bg-[#1F1E1B] overflow-hidden group">
-            <img
-              src={CHESS_ARENA_UI_IMAGE}
-              alt="Chess Arena Tournament Board against MiniMax H1 Ultra"
-              className="w-full h-full object-cover object-center opacity-85 group-hover:scale-[1.015] transition-transform duration-500"
-            />
-            <div className="absolute inset-0 bg-gradient-to-t from-[#1B1917] via-[#1B1917]/55 to-transparent" />
-
-            <div className="absolute inset-x-0 bottom-0 p-5 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-              <div className="flex items-center gap-3.5">
-                <img
-                  src={BOT_ULTRA_IMAGE}
-                  alt="MiniMax H1 Ultra"
-                  className="w-13 h-13 rounded-xl object-cover ring-2 ring-amber-400 shadow-lg shrink-0"
-                />
-                <div>
-                  <div className="flex items-center gap-1.5">
-                    <span className="cc-title-badge cc-title-gm">GM</span>
-                    <span className="cc-title-badge cc-title-ultra">NEW · ULTRA</span>
-                    <span className="font-mono text-xs font-bold text-amber-300">2650 Elo</span>
-                  </div>
-                  <h2 className="font-display text-lg font-extrabold text-white mt-0.5">
-                    MiniMax H1 Ultra Is Live
-                  </h2>
-                  <p className="text-xs text-stone-300 max-w-md">
-                    Depth-9 Aspiration Windows, Null-Move Pruning &amp; Grandmaster endgame precision.
-                  </p>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => onOpenPlayTab('computer')}
-                className="px-4 py-2.5 rounded-lg btn-chess-primary text-xs inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer"
-              >
-                Challenge H1 Ultra
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          </div>
         </div>
 
         {/* Right: Chess.com Iconic Stacked Play Menu */}
@@ -303,16 +259,16 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
           >
             <img
               src={BOT_ULTRA_IMAGE}
-              alt="MiniMax H1 Ultra"
+              alt="MiniMax G2 Ultra"
               className="w-11 h-11 rounded-lg object-cover ring-1 ring-amber-400/70 shrink-0"
             />
             <div className="min-w-0 flex-1">
               <span className="flex items-center gap-1.5 font-display text-sm sm:text-base font-extrabold text-slate-900 dark:text-white">
                 Play Bots
-                <span className="cc-title-badge cc-title-ultra">H1 ULTRA</span>
+                <span className="cc-title-badge cc-title-ultra">G2 ULTRA</span>
               </span>
               <span className="block text-xs text-stone-500 dark:text-[#9E9C98] truncate">
-                Face H1 Flash (2050), Pro (2350) &amp; Ultra (2650)
+                Face H2 Flash (2480), H2 Pro (2820) &amp; G2 Ultra (3100)
               </span>
             </div>
             <ChevronRight className="w-4 h-4 text-stone-400 shrink-0" />
@@ -578,7 +534,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
               <div className="py-10 text-center">
                 <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">No completed games yet</p>
                 <p className="text-xs text-stone-500 dark:text-[#9E9C98] mt-1 mb-4">
-                  Play online or challenge MiniMax H1 Ultra to populate your PGN game archive.
+                  Play online or challenge a MiniMax bot to populate your PGN game archive.
                 </p>
                 <button
                   type="button"

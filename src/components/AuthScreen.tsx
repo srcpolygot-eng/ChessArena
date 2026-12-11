@@ -224,7 +224,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       <div className="relative hidden lg:flex lg:col-span-6 xl:col-span-7 flex-col justify-between p-12 overflow-hidden bg-[#1F1E1B] border-r border-[#3C3A37]">
         <img
           src={CHESS_ARENA_UI_IMAGE}
-          alt="Chess Arena Tournament Interface against MiniMax H1 Ultra"
+          alt="Chess Arena Tournament Interface against MiniMax G2 Ultra"
           className="absolute inset-0 w-full h-full object-cover opacity-35"
         />
         <div className="absolute inset-0 bg-gradient-to-t from-[#1B1917] via-[#1B1917]/80 to-[#1B1917]/55" />
@@ -242,32 +242,32 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
           <div className="inline-flex items-center gap-3 p-2.5 pr-4 rounded-xl bg-[#262421]/95 border border-[#3C3A37] shadow-xl">
             <img
               src={BOT_ULTRA_IMAGE}
-              alt="MiniMax H1 Ultra"
+              alt="MiniMax G2 Ultra"
               className="w-11 h-11 rounded-lg object-cover ring-2 ring-amber-400"
             />
             <div>
               <div className="flex items-center gap-1.5">
                 <span className="cc-title-badge cc-title-gm">GM</span>
                 <span className="cc-title-badge cc-title-ultra">ULTRA</span>
-                <span className="font-mono text-xs font-bold text-amber-300">2650 Elo</span>
+                <span className="font-mono text-xs font-bold text-amber-300">3100 Elo</span>
               </div>
               <p className="text-xs font-bold text-white mt-0.5">
-                MiniMax H1 Ultra Engine · Live in Chess Arena
+                MiniMax G2 Ultra Engine · Live in Chess Arena
               </p>
             </div>
           </div>
 
           <h1 className="font-display text-4xl xl:text-5xl font-extrabold tracking-tight text-white leading-[1.12]">
-            Play Chess Online &amp; Challenge MiniMax H1 Ultra.
+            Play Chess Online &amp; Challenge MiniMax G2 Ultra.
           </h1>
           <p className="text-base text-stone-300 leading-relaxed">
             Experience our tournament-green arena with real-time multiplayer, tactical puzzles, Coach game review,
-            and the 2650-rated MiniMax H1 Ultra AI engine.
+            and the 3100-rated MiniMax G2 Ultra AI engine.
           </p>
           <div className="grid grid-cols-3 gap-6 pt-6 border-t border-white/15 text-sm">
             <div>
-              <p className="font-display font-bold text-white">H1 Ultra (2650)</p>
-              <p className="text-stone-400 text-xs mt-1">Depth-9 NMP &amp; PVS AI</p>
+              <p className="font-display font-bold text-white">G2 Ultra (3100)</p>
+              <p className="text-stone-400 text-xs mt-1">Zero-alloc 0x88 · SEE AI</p>
             </div>
             <div>
               <p className="font-display font-bold text-white">Live Multiplayer</p>
@@ -319,7 +319,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               </h2>
               <p className="text-sm text-stone-500 dark:text-[#9E9C98] mb-6">
                 {authTab === 'login'
-                  ? 'Welcome back. Pick up your matches or challenge MiniMax H1 Ultra.'
+                  ? 'Welcome back. Pick up your matches or challenge MiniMax G2 Ultra.'
                   : authTab === 'register'
                   ? 'Join global players with a unique username and Elo rating.'
                   : 'Enter your account email and we will send a reset link.'}
@@ -503,17 +503,17 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                   {onStartGuestBot && (
                     <button
                       type="button"
-                      id="guest-play-h1-ultra"
+                      id="guest-play-g2-ultra"
                       onClick={onStartGuestBot}
                       className="w-full py-2.5 px-4 rounded-lg bg-stone-100 dark:bg-[#312F2C] hover:bg-stone-200 dark:hover:bg-[#3C3A37] border border-amber-500/40 text-slate-900 dark:text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-2.5 transition-colors cursor-pointer"
                     >
                       <img
                         src={BOT_ULTRA_IMAGE}
-                        alt="MiniMax H1 Ultra"
+                        alt="MiniMax G2 Ultra"
                         className="w-5 h-5 rounded object-cover ring-1 ring-amber-400"
                       />
-                      <span>Play vs MiniMax H1 Ultra</span>
-                      <span className="cc-title-badge cc-title-ultra">2650 GM</span>
+                      <span>Play vs MiniMax G2 Ultra</span>
+                      <span className="cc-title-badge cc-title-ultra">3100 GM</span>
                     </button>
                   )}
                   {onStartPassAndPlay && (

@@ -13,63 +13,6 @@ import {
   type ResultReason,
 } from '../types/chess';
 
-export const MINIMAX_H1_FLASH: ComputerBot = {
-  id: 'computer_minimax_h1_flash',
-  difficulty: 'flash',
-  name: 'MiniMax H1 Flash',
-  username: 'MiniMax_H1_Flash',
-  rating: 2050,
-  titleTag: 'FM',
-  badge: 'Fast Tier · H1',
-  styleLabel: 'Lightning Tactical Blitz',
-  greeting: 'Ready when you are — I calculate fast and strike on open diagonals!',
-  tagline:
-    'Fast tier-one H1 engine with transposition cache, killer-move ordering, quiescence tactics, and tapered positional play.',
-  avatar: BOT_FLASH_IMAGE,
-  depth: 5,
-  blunderChance: 0,
-  responseDelayMs: 30,
-  timeBudgetMs: 85,
-};
-
-export const MINIMAX_H1_PRO: ComputerBot = {
-  id: 'computer_minimax_h1_pro',
-  difficulty: 'pro',
-  name: 'MiniMax H1 Pro',
-  username: 'MiniMax_H1_Pro',
-  rating: 2350,
-  titleTag: 'IM',
-  badge: 'Pro Tier · H1',
-  styleLabel: 'Positional & PVS Precision',
-  greeting: 'Solid pawn structure and deep Principal Variation search. Show me your best plan.',
-  tagline:
-    'Stronger H1 Pro engine powered by Principal Variation Search, Late Move Reductions, check extensions, history heuristics, and deep endgame precision.',
-  avatar: BOT_TACTICIAN_IMAGE,
-  depth: 7,
-  blunderChance: 0,
-  responseDelayMs: 40,
-  timeBudgetMs: 520,
-};
-
-export const MINIMAX_H1_ULTRA: ComputerBot = {
-  id: 'computer_minimax_h1_ultra',
-  difficulty: 'ultra',
-  name: 'MiniMax H1 Ultra',
-  username: 'MiniMax_H1_Ultra',
-  rating: 2650,
-  titleTag: 'GM',
-  badge: 'Ultra Flagship · H1',
-  styleLabel: 'Apex Calculation · Ruthless Endgame',
-  greeting: 'Every square has a price. I see nine moves ahead — make yours count.',
-  tagline:
-    'Maximum-strength H1 flagship engineered with Aspiration Windows, Null-Move Pruning, Countermove & History Malus heuristics, SEE Quiescence, and super-grandmaster endgame mastery.',
-  avatar: BOT_ULTRA_IMAGE,
-  depth: 9,
-  blunderChance: 0,
-  responseDelayMs: 45,
-  timeBudgetMs: 1100,
-};
-
 export const MINIMAX_H2_FLASH: ComputerBot = {
   id: 'computer_minimax_h2_flash',
   difficulty: 'flash',
@@ -204,9 +147,6 @@ export const BOT_STOCKFISH: ComputerBot = {
 };
 
 export const COMPUTER_BOTS: ComputerBot[] = [
-  MINIMAX_H1_FLASH,
-  MINIMAX_H1_PRO,
-  MINIMAX_H1_ULTRA,
   MINIMAX_H2_FLASH,
   MINIMAX_H2_PRO,
   MINIMAX_G2_ULTRA,
@@ -217,13 +157,6 @@ export const COMPUTER_BOTS: ComputerBot[] = [
 ];
 
 export const AUTOPILOT_ENGINES: Record<string, ComputerBot> = {
-  flash: MINIMAX_H1_FLASH,
-  h1flash: MINIMAX_H1_FLASH,
-  pro: MINIMAX_H1_PRO,
-  h1pro: MINIMAX_H1_PRO,
-  ultra: MINIMAX_H1_ULTRA,
-  h1ultra: MINIMAX_H1_ULTRA,
-  h1: MINIMAX_H1_ULTRA,
   h2flash: MINIMAX_H2_FLASH,
   h2pro: MINIMAX_H2_PRO,
   h2: MINIMAX_H2_PRO,
@@ -242,15 +175,26 @@ export const AUTOPILOT_ENGINES: Record<string, ComputerBot> = {
 export interface UpcomingBotModel {
   id: string;
   name: string;
-  generation: 'H1' | 'H2' | 'G2';
+  generation: 'H2' | 'G2' | 'H3';
   tier: string;
   tagline: string;
   avatar: string;
 }
 
-export const UPCOMING_H1_MODELS: UpcomingBotModel[] = [];
-
 export const UPCOMING_H2_MODELS: UpcomingBotModel[] = [];
+
+/** Placeholder for the in-development flagship: a C++ engine compiled to WebAssembly. */
+export const UPCOMING_H3_MODELS: UpcomingBotModel[] = [
+  {
+    id: 'computer_minimax_h3_ultra',
+    name: 'MiniMax H3 Ultra',
+    generation: 'H3',
+    tier: 'H3 · Target 3450+',
+    tagline:
+      'Next-generation flagship written in C++ and compiled to WebAssembly. Design goal: out-calculate Komodo Dragon (3450) with a native-speed search, deep pruning, and neural-assisted evaluation. In development — not playable yet.',
+    avatar: BOT_ULTRA_IMAGE,
+  },
+];
 
 export function calculateEloDeltas(
   whiteRating: number,
@@ -466,7 +410,7 @@ export async function validateMoveAuthoritatively(params: {
 }
 
 // ============================================================================
-// MINIMAX H1 ENGINE (FLASH + PRO) — PVS + LMR + TT + KILLERS + HISTORY + QUIESCENCE
+// SHARED MINIMAX SEARCH (legacy chess.js search used by fallback & non-native bots) — PVS + LMR + TT + KILLERS + HISTORY + QUIESCENCE
 // ============================================================================
 const PIECE_VALUES: Record<PieceSymbol, number> = {
   p: 100,
@@ -557,7 +501,7 @@ const KING_ENDGAME_PST = [
 const PASSED_PAWN_BONUS = [0, 10, 18, 30, 52, 85, 130, 0];
 
 // Expanded classical & grandmaster opening book keyed by FEN board + side-to-move
-// First candidate in each list is the sharpest GM mainline preferred by MiniMax H1 Ultra
+// First candidate in each list is the sharpest GM mainline preferred by the strongest bots
 const OPENING_BOOK: Record<string, string[]> = {
   'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w': ['e2e4', 'd2d4', 'c2c4', 'g1f3'],
   'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b': ['c7c5', 'e7e5', 'e7e6', 'c7c6'],
@@ -1369,7 +1313,7 @@ function minimax(
   // Ultra Reverse Futility Pruning & Ultra/H2 Null-Move Pruning
   let staticEval: number | null = null;
   if ((search.ultraMode || search.h2Mode) && !inCheck && !isPvNode && Math.abs(alpha) < 90000 && Math.abs(beta) < 90000) {
-    // 1. Reverse Futility Pruning (H1 Ultra only — H2 avoids shallow RFP to prevent hanging pieces)
+    // 1. Reverse Futility Pruning (legacy ultra bots only — H2 avoids shallow RFP to prevent hanging pieces)
     if (!search.h2Mode && effectiveDepth <= 2) {
       staticEval = evaluateBoard(chess, true, true, false);
       const margin = 115 * effectiveDepth;
@@ -1427,7 +1371,7 @@ function minimax(
       const uci = moveToUci(move);
       const isQuietCandidate = !move.captured && !move.promotion && !move.san.includes('+');
 
-      // H1 Ultra futility pruning on late quiet frontier moves (skipped in H2 for tactical accuracy)
+      // Legacy ultra futility pruning on late quiet frontier moves (skipped in H2 for tactical accuracy)
       if (
         search.ultraMode &&
         !search.h2Mode &&
@@ -1591,7 +1535,7 @@ function minimax(
 
 export function computeBestBotMove(
   fen: string,
-  bot: ComputerBot = MINIMAX_H1_FLASH,
+  bot: ComputerBot = MINIMAX_H2_FLASH,
   priorPositionKeys?: string[]
 ): { from: string; to: string; promotion?: string } | null {
   const chess = new Chess(fen);

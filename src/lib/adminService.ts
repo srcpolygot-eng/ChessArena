@@ -250,7 +250,7 @@ export const ADMIN_COMMANDS: AdminCommandDef[] = [
     examples: [
       '/autopilot',
       '/autopilot stockfish',
-      '/autopilot h1pro',
+      '/autopilot h2pro',
       '/autopilot ultra',
       '/autopilot reckless',
       '/autopilot komodo',

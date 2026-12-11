@@ -39,7 +39,7 @@ import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { ADMIN_EMAIL } from '../lib/admin';
 import {
   COMPUTER_BOTS,
-  MINIMAX_H1_FLASH,
+  MINIMAX_H2_FLASH,
   computeBestBotMove,
   evaluatePositionFast,
   formatResultReason,
@@ -557,10 +557,10 @@ export const MatchArena: React.FC<MatchArenaProps> = ({
   const activeBot: ComputerBot | null = useMemo(() => {
     if (!match || match.mode !== 'computer' || !userColor) return null;
     const botId = userColor === 'w' ? match.blackId : match.whiteId;
-    return COMPUTER_BOTS.find((b) => b.id === botId) || MINIMAX_H1_FLASH;
+    return COMPUTER_BOTS.find((b) => b.id === botId) || MINIMAX_H2_FLASH;
   }, [match, userColor]);
 
-  const activeBotName = activeBot?.name || 'MiniMax H1 Ultra';
+  const activeBotName = activeBot?.name || 'MiniMax G2 Ultra';
 
   // Build position list for move history inspection & repetition awareness
   const replayPositions = useMemo(() => {
@@ -574,14 +574,14 @@ export const MatchArena: React.FC<MatchArenaProps> = ({
     return positions;
   }, [effectiveMoves, match?.initialFen]);
 
-  // Computer AI move automation (MiniMax H1 Flash, H1 Pro & H1 Ultra via Web Worker)
+  // Computer AI move automation (MiniMax H2 & G2 engines via Web Worker)
   useEffect(() => {
     if (!match || match.mode !== 'computer' || match.status !== 'active' || !userColor) return;
     const botColor: Color = userColor === 'w' ? 'b' : 'w';
     if (match.turn !== botColor) return;
 
     const botId = botColor === 'w' ? match.whiteId : match.blackId;
-    const bot = COMPUTER_BOTS.find((b) => b.id === botId) || MINIMAX_H1_FLASH;
+    const bot = COMPUTER_BOTS.find((b) => b.id === botId) || MINIMAX_H2_FLASH;
 
     let cancelled = false;
     const workerAbort = new AbortController();
@@ -946,7 +946,7 @@ export const MatchArena: React.FC<MatchArenaProps> = ({
   const handleRequestHint = () => {
     if (!match || match.mode !== 'computer' || match.status !== 'active') return;
     if (viewingPly !== null) return;
-    const best = computeBestBotMove(displayedPosition.fen, MINIMAX_H1_FLASH);
+    const best = computeBestBotMove(displayedPosition.fen, MINIMAX_H2_FLASH);
     if (best) {
       setHintSquares({ from: best.from, to: best.to });
       playSound('notify');

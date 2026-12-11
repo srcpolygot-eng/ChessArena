@@ -1,5 +1,5 @@
 import { Chess, type PieceSymbol } from 'chess.js';
-import { computeBestBotMove, evaluatePositionFast, MINIMAX_H1_FLASH } from './chessEngine';
+import { computeBestBotMove, evaluatePositionFast, MINIMAX_H2_FLASH } from './chessEngine';
 import { cpToWinPercentage, formatWhiteEval, type MoveClassification } from './stockfishAnalyzer';
 
 export interface CoachCandidateLine {
@@ -225,7 +225,7 @@ class PersistentCoachEngine {
 
       if (!ready || !this.worker) {
         const fast = evaluatePositionFast(fen);
-        const best = computeBestBotMove(fen, MINIMAX_H1_FLASH);
+        const best = computeBestBotMove(fen, MINIMAX_H2_FLASH);
         const bestMoveUci = best ? `${best.from}${best.to}${best.promotion || ''}` : '';
         const pvSan = bestMoveUci ? pvUciToSan(fen, [bestMoveUci], 1) : [];
         const bestMoveSan = pvSan[0] || '';
