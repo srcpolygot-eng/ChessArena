@@ -281,21 +281,13 @@ export const DEFAULT_USER_SETTINGS: UserSettings = {
   animationsEnabled: true,
 };
 
-import heroChessImg from '../assets/images/hero_chess_arena_1795239891813.jpg';
-import chessArenaUiImg from '../assets/images/chess_arena_ui_1795877256820.jpg';
-import botNoviceImg from '../assets/images/bot_avatar_novice_1795239891512.jpg';
-import botTacticianImg from '../assets/images/bot_avatar_tactician_1795239890766.jpg';
-import botFlashImg from '../assets/images/bot_avatar_flash_1795243073650.jpg';
-import botUltraImg from '../assets/images/bot_avatar_ultra_1795877288300.jpg';
-import botGrandmasterImg from '../assets/images/bot_avatar_grandmaster_1795239891115.jpg';
-
-export const HERO_CHESS_IMAGE = heroChessImg;
-export const CHESS_ARENA_UI_IMAGE = chessArenaUiImg;
-export const BOT_NOVICE_IMAGE = botNoviceImg;
-export const BOT_TACTICIAN_IMAGE = botTacticianImg;
-export const BOT_FLASH_IMAGE = botFlashImg;
-export const BOT_ULTRA_IMAGE = botUltraImg;
-export const BOT_GRANDMASTER_IMAGE = botGrandmasterImg;
+export const HERO_CHESS_IMAGE = new URL('../assets/images/hero_chess_arena_1795239891813.jpg', import.meta.url).href;
+export const CHESS_ARENA_UI_IMAGE = new URL('../assets/images/chess_arena_ui_1795877256820.jpg', import.meta.url).href;
+export const BOT_NOVICE_IMAGE = new URL('../assets/images/bot_avatar_novice_1795239891512.jpg', import.meta.url).href;
+export const BOT_TACTICIAN_IMAGE = new URL('../assets/images/bot_avatar_tactician_1795239890766.jpg', import.meta.url).href;
+export const BOT_FLASH_IMAGE = new URL('../assets/images/bot_avatar_flash_1795243073650.jpg', import.meta.url).href;
+export const BOT_ULTRA_IMAGE = new URL('../assets/images/bot_avatar_ultra_1795877288300.jpg', import.meta.url).href;
+export const BOT_GRANDMASTER_IMAGE = new URL('../assets/images/bot_avatar_grandmaster_1795239891115.jpg', import.meta.url).href;
 
 export const PRESET_AVATARS: string[] = [
   BOT_ULTRA_IMAGE,

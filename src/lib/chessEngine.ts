@@ -2,6 +2,7 @@ import { Chess, type Move, type PieceSymbol } from 'chess.js';
 import { createChessFromInitialFen } from './chess960';
 import { computeH2BestMove } from './minimaxH2Engine';
 import { computeG2BestMove } from './minimaxG2Engine';
+import { computeH3BestMoveSync } from './minimaxH3Wasm';
 import {
   BOT_FLASH_IMAGE,
   BOT_GRANDMASTER_IMAGE,
@@ -68,6 +69,25 @@ export const MINIMAX_G2_ULTRA: ComputerBot = {
   blunderChance: 0,
   responseDelayMs: 25,
   timeBudgetMs: 1100,
+};
+
+export const MINIMAX_H3_ULTRA: ComputerBot = {
+  id: 'computer_minimax_h3_ultra',
+  difficulty: 'ultra',
+  name: 'MiniMax H3 Ultra',
+  username: 'MiniMax_H3_Ultra',
+  rating: 3450,
+  titleTag: 'GM',
+  badge: 'C++20 WebAssembly NNUE · H3',
+  styleLabel: 'SIMD128 Bitboard · 8 King Buckets · Neural GM',
+  greeting: 'MiniMax H3 Ultra online. Native C++20 WebAssembly with SIMD128 neural evaluation — calculate if you can.',
+  tagline:
+    'Apex 3rd-generation flagship written in modern C++20 and compiled to WebAssembly with SIMD128 NNUE evaluation, bitboard magic move generation, 16MB transposition table, and deep selective pruning.',
+  avatar: BOT_ULTRA_IMAGE,
+  depth: 24,
+  blunderChance: 0,
+  responseDelayMs: 30,
+  timeBudgetMs: 1200,
 };
 
 export const BOT_RECKLESS: ComputerBot = {
@@ -147,16 +167,20 @@ export const BOT_STOCKFISH: ComputerBot = {
 };
 
 export const COMPUTER_BOTS: ComputerBot[] = [
-  MINIMAX_H2_FLASH,
-  MINIMAX_H2_PRO,
+  MINIMAX_H3_ULTRA,
   MINIMAX_G2_ULTRA,
-  BOT_RECKLESS,
+  MINIMAX_H2_PRO,
+  MINIMAX_H2_FLASH,
   BOT_KOMODO_DRAGON,
   BOT_TORCH,
   BOT_STOCKFISH,
+  BOT_RECKLESS,
 ];
 
 export const AUTOPILOT_ENGINES: Record<string, ComputerBot> = {
+  h3ultra: MINIMAX_H3_ULTRA,
+  minimaxh3ultra: MINIMAX_H3_ULTRA,
+  wasm: MINIMAX_H3_ULTRA,
   h2flash: MINIMAX_H2_FLASH,
   h2pro: MINIMAX_H2_PRO,
   h2: MINIMAX_H2_PRO,
@@ -183,18 +207,8 @@ export interface UpcomingBotModel {
 
 export const UPCOMING_H2_MODELS: UpcomingBotModel[] = [];
 
-/** Placeholder for the in-development flagship: a C++ engine compiled to WebAssembly. */
-export const UPCOMING_H3_MODELS: UpcomingBotModel[] = [
-  {
-    id: 'computer_minimax_h3_ultra',
-    name: 'MiniMax H3 Ultra',
-    generation: 'H3',
-    tier: 'H3 · Target 3450+',
-    tagline:
-      'Next-generation flagship written in C++ and compiled to WebAssembly. Design goal: out-calculate Komodo Dragon (3450) with a native-speed search, deep pruning, and neural-assisted evaluation. In development — not playable yet.',
-    avatar: BOT_ULTRA_IMAGE,
-  },
-];
+/** MiniMax H3 Ultra is fully launched and available in COMPUTER_BOTS. */
+export const UPCOMING_H3_MODELS: UpcomingBotModel[] = [];
 
 export function calculateEloDeltas(
   whiteRating: number,
@@ -1542,19 +1556,40 @@ export function computeBestBotMove(
   const rootMoves = orderMoves(chess.moves({ verbose: true }));
   if (rootMoves.length === 0) return null;
 
+  const h3Mode = bot.id === MINIMAX_H3_ULTRA.id || bot.id.includes('_h3_');
   const g2Mode = bot.id === MINIMAX_G2_ULTRA.id || bot.id.includes('_g2_');
   const h2Mode =
     bot.id === MINIMAX_H2_FLASH.id ||
     bot.id === MINIMAX_H2_PRO.id ||
     bot.id.includes('_h2_');
   const h2ProMode = bot.id === MINIMAX_H2_PRO.id || bot.id.includes('_h2_pro');
-  const ultraMode = bot.difficulty === 'ultra' || h2Mode || g2Mode;
+  const ultraMode = bot.difficulty === 'ultra' || h2Mode || g2Mode || h3Mode;
   const proMode = bot.difficulty === 'pro' || ultraMode;
 
   if (bot.blunderChance === 0) {
     const bookMove = lookupOpeningBook(chess, ultraMode);
     if (bookMove) {
       return { from: bookMove.from, to: bookMove.to, promotion: bookMove.promotion };
+    }
+  }
+
+  // Flagship MiniMax H3 Ultra C++20 SIMD128 WebAssembly engine
+  if (h3Mode && bot.blunderChance === 0) {
+    const h3Move = computeH3BestMoveSync(fen, {
+      maxDepth: Math.max(18, bot.depth),
+      timeBudgetMs: bot.timeBudgetMs && bot.timeBudgetMs > 0 ? bot.timeBudgetMs : 1200,
+      priorPositionKeys,
+    });
+    if (h3Move) {
+      const legalMatch = rootMoves.find(
+        (m) =>
+          m.from === h3Move.from &&
+          m.to === h3Move.to &&
+          (!h3Move.promotion || m.promotion === h3Move.promotion)
+      );
+      if (legalMatch) {
+        return { from: legalMatch.from, to: legalMatch.to, promotion: legalMatch.promotion };
+      }
     }
   }
 

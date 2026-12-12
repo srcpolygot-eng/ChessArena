@@ -25,6 +25,7 @@ import {
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import {
   COMPUTER_BOTS,
+  MINIMAX_H3_ULTRA,
   MINIMAX_G2_ULTRA,
   UPCOMING_H2_MODELS,
   UPCOMING_H3_MODELS,
@@ -153,8 +154,8 @@ export const PlayHub: React.FC<PlayHubProps> = ({
   const [chess960Id, setChess960Id] = useState<number>(() => randomChess960Id());
   const chess960Pos = getChess960Position(chess960Id);
 
-  // Play against Computer state — defaults to flagship MiniMax G2 Ultra!
-  const [selectedBot, setSelectedBot] = useState<ComputerBot>(MINIMAX_G2_ULTRA);
+  // Play against Computer state — defaults to flagship MiniMax H3 Ultra!
+  const [selectedBot, setSelectedBot] = useState<ComputerBot>(MINIMAX_H3_ULTRA);
   const [botColor, setBotColor] = useState<'white' | 'black' | 'random'>('white');
   const [startingBot, setStartingBot] = useState(false);
   // Custom board setup — bots only
@@ -602,7 +603,7 @@ export const PlayHub: React.FC<PlayHubProps> = ({
             <div>
               <div className="flex items-center justify-between mb-3">
                 <h3 className="font-display text-xs font-extrabold uppercase tracking-wider text-stone-500 dark:text-[#9E9C98]">
-                  MiniMax H2 &amp; G2 Engine Lineup ({COMPUTER_BOTS.length} Bots)
+                  MiniMax H2, G2 &amp; H3 Engine Lineup ({COMPUTER_BOTS.length} Bots)
                 </h3>
                 <span className="text-xs font-mono text-stone-500 dark:text-[#9E9C98]">
                   Runs in Web Worker · 60fps UI

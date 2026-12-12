@@ -109,6 +109,11 @@ export function computePlayerAchievements(
   completedMatches: ChessMatch[]
 ): AchievementItem[] {
   const chess960Games = completedMatches.filter((m) => m.variant === 'chess960').length;
+  const beatH3Ultra = completedMatches.some(
+    (m) =>
+      m.winnerId === user.uid &&
+      (m.whiteId === 'computer_minimax_h3_ultra' || m.blackId === 'computer_minimax_h3_ultra')
+  );
   const beatG2Ultra = completedMatches.some(
     (m) =>
       m.winnerId === user.uid &&
@@ -169,6 +174,14 @@ export function computePlayerAchievements(
       category: 'Matches',
       unlocked: beatG2Ultra,
       progressLabel: beatG2Ultra ? 'Unlocked' : '0 / 1',
+    },
+    {
+      id: 'beat_h3_ultra',
+      title: 'Apex Sovereign',
+      description: 'Defeat the apex MiniMax H3 Ultra (3450 GM) C++20 WASM NNUE engine.',
+      category: 'Matches',
+      unlocked: beatH3Ultra,
+      progressLabel: beatH3Ultra ? 'Unlocked' : '0 / 1',
     },
     {
       id: 'tactician_10',

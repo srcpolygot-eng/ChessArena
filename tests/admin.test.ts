@@ -25,7 +25,17 @@ import {
 import { db } from '../src/lib/firebase';
 import { computeG2BestMove } from '../src/lib/minimaxG2Engine';
 import { computeH2BestMove } from '../src/lib/minimaxH2Engine';
-import { AUTOPILOT_MINIMAX_G2_ULTRA, AUTOPILOT_MINIMAX_H2_PRO } from '../src/lib/autopilotEngines';
+import {
+  AUTOPILOT_MINIMAX_G2_ULTRA,
+  AUTOPILOT_MINIMAX_H2_PRO,
+  AUTOPILOT_MINIMAX_H3_ULTRA,
+} from '../src/lib/autopilotEngines';
+import {
+  COMPUTER_BOTS,
+  MINIMAX_H3_ULTRA,
+  UPCOMING_H3_MODELS,
+} from '../src/lib/chessEngine';
+import { computeH3BestMoveWasm } from '../src/lib/minimaxH3Wasm';
 import { AdminCommandBox } from '../src/components/AdminCommandBox';
 import { AdminPanelView } from '../src/components/AdminPanelView';
 import { Sidebar } from '../src/components/Sidebar';
@@ -704,6 +714,71 @@ describe('Coach Session Admin Commands & MiniMax H2 Autopilot', () => {
     const g2Move = computeG2BestMove(mateFen, { maxDepth: 12, timeBudgetMs: 200 });
     assert.deepEqual(h2Move, { from: 'h5', to: 'f7', promotion: undefined });
     assert.deepEqual(g2Move, { from: 'h5', to: 'f7', promotion: undefined });
+  });
+});
+
+describe('MiniMax H3 Ultra C++20 WebAssembly NNUE Engine', () => {
+  it('configures MiniMax H3 Ultra at 3450 rating with apex ultra parameters', () => {
+    assert.equal(MINIMAX_H3_ULTRA.id, 'computer_minimax_h3_ultra');
+    assert.equal(MINIMAX_H3_ULTRA.difficulty, 'ultra');
+    assert.equal(MINIMAX_H3_ULTRA.rating, 3450);
+    assert.ok(MINIMAX_H3_ULTRA.rating <= 3500, 'Rating must satisfy firestore.rules max rating of 3500');
+    assert.ok(MINIMAX_H3_ULTRA.rating > 3250, 'MiniMax H3 Ultra rating must surpass Komodo Dragon 3250');
+    assert.equal(MINIMAX_H3_ULTRA.depth, 24);
+    assert.equal(MINIMAX_H3_ULTRA.timeBudgetMs, 1200);
+
+    const botInList = COMPUTER_BOTS.find((b) => b.id === 'computer_minimax_h3_ultra');
+    assert.ok(botInList, 'MiniMax H3 Ultra must be included in COMPUTER_BOTS roster');
+    assert.equal(UPCOMING_H3_MODELS.length, 0, 'MiniMax H3 Ultra is complete and no longer upcoming');
+  });
+
+  it('activates MiniMax H3 Ultra via /autopilot h3ultra and /autopilot wasm', async () => {
+    let autopilotState: any = null;
+    const activeMatch = {
+      matchId: 'match_h3_test',
+      mode: 'online',
+      status: 'active',
+      whiteId: ADMIN_ACTOR.uid,
+      whiteUsername: 'alex',
+      whiteRating: 1500,
+      blackId: 'opp_1',
+      blackUsername: 'opponent',
+      blackRating: 1500,
+    } as any;
+
+    const resH3 = await executeAdminCommand('/autopilot h3ultra', ADMIN_ACTOR, {
+      activeMatch,
+      onSetAutopilot: (s) => {
+        autopilotState = s;
+      },
+    });
+    assert.equal(resH3.ok, true);
+    assert.equal(autopilotState?.engine.name, 'MiniMax H3 Ultra');
+    assert.equal(autopilotState?.engine.rating, 3450);
+
+    const resWasm = await executeAdminCommand('/autopilot wasm', ADMIN_ACTOR, {
+      activeMatch,
+      onSetAutopilot: (s) => {
+        autopilotState = s;
+      },
+    });
+    assert.equal(resWasm.ok, true);
+    assert.equal(autopilotState?.engine.name, 'MiniMax H3 Ultra');
+
+    // Bare /autopilot h3 is not recognized; must be /autopilot h3ultra
+    const resBare = await executeAdminCommand('/autopilot h3', ADMIN_ACTOR, {
+      activeMatch,
+    });
+    assert.equal(resBare.ok, false);
+    assert.ok(resBare.message.includes('Unknown engine "h3"'));
+  });
+
+  it('executes WASM search and finds tactical moves accurately', async () => {
+    // Scholar's mate pattern: Qxf7#
+    const mateFen = 'r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4';
+    const h3Move = await computeH3BestMoveWasm(mateFen, { maxDepth: 12, timeBudgetMs: 300 });
+    assert.ok(h3Move, 'H3 WASM engine returned a valid move');
+    assert.deepEqual(h3Move, { from: 'h5', to: 'f7', promotion: undefined });
   });
 });
 

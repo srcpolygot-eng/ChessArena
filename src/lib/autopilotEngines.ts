@@ -133,10 +133,32 @@ export const AUTOPILOT_MINIMAX_G2_ULTRA: ComputerBot = {
   timeBudgetMs: 1100,
 };
 
+export const AUTOPILOT_MINIMAX_H3_ULTRA: ComputerBot = {
+  id: 'computer_minimax_h3_ultra',
+  difficulty: 'ultra',
+  name: 'MiniMax H3 Ultra',
+  username: 'MiniMax_H3_Ultra',
+  rating: 3450,
+  titleTag: 'GM',
+  badge: 'C++20 WASM NNUE · H3',
+  styleLabel: 'SIMD128 Neural Network · 3450 Elo Apex Engine',
+  greeting: 'MiniMax H3 Ultra active. C++20 SIMD128 neural evaluation and deep alpha-beta search engaged. Play your finest game.',
+  tagline:
+    'Apex C++20 WebAssembly hybrid NNUE engine with 8 king buckets, SIMD128 dual accumulators, 16-feature HCE, and PVS search designed to outplay 3200+ grandmaster engines.',
+  avatar: '/bot_avatar_ultra.jpg',
+  depth: 24,
+  blunderChance: 0,
+  responseDelayMs: 25,
+  timeBudgetMs: 1200,
+};
+
 export const AUTOPILOT_ENGINES: Record<string, ComputerBot> = {
+  h3ultra: AUTOPILOT_MINIMAX_H3_ULTRA,
+  minimaxh3ultra: AUTOPILOT_MINIMAX_H3_ULTRA,
+  wasm: AUTOPILOT_MINIMAX_H3_ULTRA,
   flash: AUTOPILOT_MINIMAX_H2_FLASH,
   pro: AUTOPILOT_MINIMAX_H2_PRO,
-  ultra: AUTOPILOT_MINIMAX_G2_ULTRA,
+  ultra: AUTOPILOT_MINIMAX_H3_ULTRA,
   h2flash: AUTOPILOT_MINIMAX_H2_FLASH,
   h2pro: AUTOPILOT_MINIMAX_H2_PRO,
   h2: AUTOPILOT_MINIMAX_H2_PRO,

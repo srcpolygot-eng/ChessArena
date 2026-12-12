@@ -249,6 +249,7 @@ export const ADMIN_COMMANDS: AdminCommandDef[] = [
     category: 'system',
     examples: [
       '/autopilot',
+      '/autopilot h3ultra',
       '/autopilot stockfish',
       '/autopilot h2pro',
       '/autopilot ultra',

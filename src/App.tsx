@@ -26,7 +26,7 @@ import {
   updateUserSettings,
 } from './lib/firestoreService';
 import { loadLocalPlayPreferences, saveLocalPlayPreferences } from './lib/localPreferences';
-import { MINIMAX_G2_ULTRA } from './lib/chessEngine';
+import { MINIMAX_H3_ULTRA, MINIMAX_G2_ULTRA } from './lib/chessEngine';
 import {
   DEFAULT_USER_SETTINGS,
   type ChessMatch,
@@ -799,7 +799,7 @@ function ChessArenaApp() {
         onOnboardingComplete={async () => {}}
         onStartGuestBot={() =>
           setPassAndPlayOptions({
-            bot: MINIMAX_G2_ULTRA,
+            bot: MINIMAX_H3_ULTRA,
             playerColor: 'w',
             autoFlip: false,
             showEvalBar: true,

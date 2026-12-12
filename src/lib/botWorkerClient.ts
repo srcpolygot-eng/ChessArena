@@ -1,9 +1,17 @@
 import { computeBestBotMove, MINIMAX_H2_FLASH } from './chessEngine';
+import { computeH3BestMoveWasm, preloadH3Wasm } from './minimaxH3Wasm';
 import type { ComputerBot } from '../types/chess';
 import type { BotWorkerRequest, BotWorkerResponse } from '../workers/botEngineWorker';
 
 let sharedWorker: Worker | null = null;
 let nextRequestId = 1;
+
+// Preload H3 WebAssembly binary in the browser thread so it is cached and instant
+if (typeof window !== 'undefined') {
+  void preloadH3Wasm().catch(() => {
+    // Silent preload
+  });
+}
 
 function getOrCreateBotWorker(): Worker | null {
   if (typeof Worker === 'undefined') return null;
@@ -20,7 +28,7 @@ function getOrCreateBotWorker(): Worker | null {
 }
 
 /**
- * Runs the MiniMax H2 / G2 engines (and legacy fallback) asynchronously in a
+ * Runs the MiniMax H2 / G2 / H3 engines asynchronously in a
  * background Web Worker so deep searches never block 60fps UI animations or board interactions.
  */
 export function computeBestBotMoveAsync(
@@ -35,6 +43,14 @@ export function computeBestBotMoveAsync(
 
   const worker = getOrCreateBotWorker();
   if (!worker) {
+    const isH3 = bot.id === 'computer_minimax_h3_ultra' || bot.id.includes('_h3_');
+    if (isH3 && bot.blunderChance === 0) {
+      return computeH3BestMoveWasm(fen, {
+        maxDepth: bot.depth,
+        timeBudgetMs: bot.timeBudgetMs,
+        priorPositionKeys,
+      });
+    }
     return Promise.resolve(computeBestBotMove(fen, bot, priorPositionKeys));
   }
 
